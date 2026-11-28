@@ -415,10 +415,9 @@ def test_get_checkers_exclude():
 
 def test_analyze_rule():
     logging.basicConfig(level=logging.DEBUG)
-    rule = suricata_check.utils.rule.parse(
+    rule = suricata_check.utils.rule.Rule(
         """alert ip $HOME_NET any -> $EXTERNAL_NET any (msg:"Test"; sid:1;)""",
     )
-    assert rule is not None
 
     suricata_check.analyze_rule(rule)
 
@@ -502,6 +501,78 @@ def __check_output(
     for check in file_checks:
         if not check(result):
             pytest.fail(result)
+
+
+def test_process_rules_file_lines(tmp_path):
+    rules = tmp_path / "multiline.rules"
+    lines = (
+        'alert tcp any any -> any any (msg:"Bad"; \\',
+        "    priority:high; sid:1;)",
+        'alert tcp any any -> any any (msg:"Single"; sid:2; rev:1;)',
+        'alert tcp any any -> any any (msg:"Multi"; \\',
+        "    sid:3; rev:1;)",
+    )
+    rules.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    output = suricata_check.process_rules_file(str(rules), evaluate_disabled=False)
+
+    assert [
+        (
+            suricata_check.utils.checker.get_rule_option(report.rule, "sid", int),
+            report.line_begin,
+            report.line_end,
+        )
+        for report in output.rules
+    ] == [(1, 1, 2), (2, 3, 3), (3, 4, 5)]
+
+
+_DISABLED_MULTILINE_LINES = (
+    'alert tcp any any -> any any (msg:"Enabled"; sid:1; rev:1;)',
+    '# alert tcp any any -> any any (msg:"Disabled"; \\',
+    "    sid:2; rev:1;)",
+    '#alert tcp any any -> any any (msg:"Disabled"; \\',
+    "    sid:3; \\",
+    "    rev:1;)",
+    'alert tcp any any -> any any (msg:"Enabled"; \\',
+    "    sid:4; rev:1;)",
+)
+
+
+@pytest.mark.parametrize(
+    ("evaluate_disabled", "expected"),
+    [
+        pytest.param(False, [(1, 1, 1), (4, 7, 8)], id="skipped"),
+        pytest.param(
+            True,
+            [(1, 1, 1), (2, 2, 3), (3, 4, 6), (4, 7, 8)],
+            id="evaluated",
+        ),
+    ],
+)
+def test_process_rules_file_disabled_multiline_rules(
+    tmp_path,
+    evaluate_disabled,
+    expected,
+):
+    rules = tmp_path / "disabled.rules"
+    rules.write_text("\n".join(_DISABLED_MULTILINE_LINES) + "\n", encoding="utf-8")
+
+    output = suricata_check.process_rules_file(
+        str(rules),
+        evaluate_disabled=evaluate_disabled,
+    )
+
+    assert [
+        (
+            suricata_check.utils.checker.get_rule_option(report.rule, "sid", int),
+            report.line_begin,
+            report.line_end,
+        )
+        for report in output.rules
+    ] == expected
+    assert all(
+        report.rule.enabled is (report.rule.raw[0] != "#") for report in output.rules
+    )
 
 
 def __main__():

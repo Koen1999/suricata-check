@@ -2,7 +2,6 @@
 
 import atexit
 import configparser
-import io
 import json
 import logging
 import logging.handlers
@@ -22,14 +21,21 @@ from typing import (
 
 import click
 
+__all__ = [
+    "analyze_rule",
+    "get_ini_kwargs",
+    "main",
+    "process_rules_file",
+]
+
 _AnyCallable = Callable[..., Any]
 _FC = TypeVar("_FC", bound=Union[_AnyCallable, click.Command])
 
-LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
-LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
+_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+_LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 
 # Define all command line arguments and their properties
-CLI_ARGUMENTS: dict[str, dict[str, Any]] = {
+_CLI_ARGUMENTS: dict[str, dict[str, Any]] = {
     "rules": {
         "help": "Path to Suricata rules to provide check on.",
         "show_default": True,
@@ -55,7 +61,7 @@ CLI_ARGUMENTS: dict[str, dict[str, Any]] = {
         "cli_options": ["-o"],
     },
     "log_level": {
-        "help": f"Verbosity level for logging. Can be one of {LOG_LEVELS}",
+        "help": f"Verbosity level for logging. Can be one of {_LOG_LEVELS}",
         "show_default": True,
         "type": str,
         "required": False,
@@ -86,7 +92,7 @@ CLI_ARGUMENTS: dict[str, dict[str, Any]] = {
         "is_flag": True,
     },
     "issue_severity": {
-        "help": f"Verbosity level for detected issues. Can be one of {LOG_LEVELS}",
+        "help": f"Verbosity level for detected issues. Can be one of {_LOG_LEVELS}",
         "show_default": True,
         "type": str,
         "required": False,
@@ -103,7 +109,7 @@ CLI_ARGUMENTS: dict[str, dict[str, Any]] = {
     },
     "include": {
         "help": "List of all checker codes to enable. Regexes can be provided.",
-        "show_default": True,
+        "show_default": False,
         "type": tuple,
         "required": False,
         "default": (),
@@ -112,7 +118,7 @@ CLI_ARGUMENTS: dict[str, dict[str, Any]] = {
     },
     "exclude": {
         "help": "List of all checker codes to disable. Regexes can be provided.",
-        "show_default": True,
+        "show_default": False,
         "type": tuple,
         "required": False,
         "default": (),
@@ -120,7 +126,7 @@ CLI_ARGUMENTS: dict[str, dict[str, Any]] = {
         "cli_options": ["-e"],
     },
 }
-CLI_ARGUMENT_TYPE = Optional[Union[str, bool, tuple]]
+_CLI_ARGUMENT_TYPE = Optional[Union[str, bool, tuple]]
 
 # Add suricata-check to the front of the PATH, such that the version corresponding to the CLI is used.
 _suricata_check_path = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -151,9 +157,16 @@ from suricata_check.utils.checker_typing import (  # noqa: E402
     OutputReport,
     RuleReport,
 )
-from suricata_check.utils.regex import is_valid_rule  # noqa: E402
+from suricata_check.utils.regex import (  # noqa: E402
+    get_invalid_rule_reason,
+    is_valid_rule,
+)
 from suricata_check.utils.regex_provider import get_regex_provider  # noqa: E402
-from suricata_check.utils.rule import ParsingError, Rule, parse  # noqa: E402
+from suricata_check.utils.rule import (  # noqa: E402
+    ParsingError,
+    Rule,
+    parse_rules_file,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -194,8 +207,8 @@ def __main_decorators() -> Callable[[Callable], click.Command]:
             default=None,
         )(command)
 
-        # Apply options from CLI_ARGUMENTS
-        for name, props in CLI_ARGUMENTS.items():
+        # Apply options from _CLI_ARGUMENTS
+        for name, props in _CLI_ARGUMENTS.items():
             command = __create_click_option(name, props)(command)
 
         return command
@@ -227,7 +240,7 @@ def main(**kwargs: dict[str, Any]) -> None:  # noqa: C901, PLR0915
         [kwargs, ini_kwargs],
         "out",
     )  # pyright: ignore[reportAssignmentType]
-    log_level: LogLevel = __get_verified_kwarg(
+    log_level: _LogLevel = __get_verified_kwarg(
         [kwargs, ini_kwargs],
         "log_level",
     )  # pyright: ignore[reportAssignmentType]
@@ -243,7 +256,7 @@ def main(**kwargs: dict[str, Any]) -> None:  # noqa: C901, PLR0915
         [kwargs, ini_kwargs],
         "evaluate_disabled",
     )  # pyright: ignore[reportAssignmentType]
-    issue_severity: LogLevel = __get_verified_kwarg(
+    issue_severity: _LogLevel = __get_verified_kwarg(
         [kwargs, ini_kwargs],
         "issue_severity",
     )  # pyright: ignore[reportAssignmentType]
@@ -265,7 +278,7 @@ def main(**kwargs: dict[str, Any]) -> None:  # noqa: C901, PLR0915
         raise click.BadParameter(f"Error: {out} is not a directory.")
 
     # Verify that log_level argument is valid
-    if log_level not in LOG_LEVELS:
+    if log_level not in _LOG_LEVELS:
         raise click.BadParameter(f"Error: {log_level} is not a valid log level.")
 
     # Create out directory if non-existent
@@ -311,7 +324,7 @@ def main(**kwargs: dict[str, Any]) -> None:  # noqa: C901, PLR0915
 
     # Log the arguments:
     _logger.info("Running suricata-check with the following arguments:")
-    for arg in CLI_ARGUMENTS:
+    for arg in _CLI_ARGUMENTS:
         _logger.debug("%s: %s", arg, locals().get(arg))
 
     # Log the environment:
@@ -335,7 +348,7 @@ def main(**kwargs: dict[str, Any]) -> None:  # noqa: C901, PLR0915
         include = (".*",)
 
     # Verify that issue_severity argument is valid
-    if issue_severity not in LOG_LEVELS:
+    if issue_severity not in _LOG_LEVELS:
         raise click.BadParameter(
             f"Error: {issue_severity} is not a valid issue severity or log level.",
         )
@@ -364,7 +377,7 @@ def main(**kwargs: dict[str, Any]) -> None:  # noqa: C901, PLR0915
 
 
 def get_ini_kwargs(path: Optional[str]) -> dict[str, Any]:
-    """Read configuration from INI file based on CLI_ARGUMENTS structure."""
+    """Read configuration from INI file based on _CLI_ARGUMENTS structure."""
     ini_kwargs: dict[str, Any] = {}
     if path is not None and not os.path.exists(path):
         raise click.BadParameter(
@@ -384,8 +397,8 @@ def get_ini_kwargs(path: Optional[str]) -> dict[str, Any]:
     )
     config_parser.read(path)
 
-    # Process each argument defined in CLI_ARGUMENTS
-    for arg_name, arg_props in CLI_ARGUMENTS.items():
+    # Process each argument defined in _CLI_ARGUMENTS
+    for arg_name, arg_props in _CLI_ARGUMENTS.items():
         ini_key = arg_name.replace("_", "-")
         if not config_parser.has_option("suricata-check", ini_key):
             continue
@@ -406,27 +419,27 @@ def get_ini_kwargs(path: Optional[str]) -> dict[str, Any]:
 def __get_verified_kwarg(
     kwargss: Sequence[dict[str, Any]],
     name: str,
-) -> CLI_ARGUMENT_TYPE:
+) -> _CLI_ARGUMENT_TYPE:
     for kwargs in kwargss:
         if name in kwargs:
             if kwargs[name] is None:
                 if (
-                    not CLI_ARGUMENTS[name]["required"]
-                    and CLI_ARGUMENTS[name]["default"] is not None
+                    not _CLI_ARGUMENTS[name]["required"]
+                    and _CLI_ARGUMENTS[name]["default"] is not None
                 ):
                     return None
-                return CLI_ARGUMENTS[name]["default"]
+                return _CLI_ARGUMENTS[name]["default"]
 
-            if kwargs[name] is not CLI_ARGUMENTS[name]["default"]:
-                if not isinstance(kwargs[name], CLI_ARGUMENTS[name]["type"]):
+            if kwargs[name] is not _CLI_ARGUMENTS[name]["default"]:
+                if not isinstance(kwargs[name], _CLI_ARGUMENTS[name]["type"]):
                     raise click.BadParameter(
                         f"""Error: \
-                Argument `{name}` should have a value of type `{CLI_ARGUMENTS[name]["type"]}` \
+                Argument `{name}` should have a value of type `{_CLI_ARGUMENTS[name]["type"]}` \
                 but has value {kwargs[name]} of type {kwargs[name].__class__} instead.""",
                     )
                 return kwargs[name]
 
-    return CLI_ARGUMENTS[name]["default"]
+    return _CLI_ARGUMENTS[name]["default"]
 
 
 def __main_single_rule(
@@ -434,18 +447,24 @@ def __main_single_rule(
     single_rule: str,
     checkers: Optional[Sequence[CheckerInterface]],
 ) -> None:
-    rule: Optional[Rule] = parse(single_rule)
+    try:
+        rule = Rule(single_rule)
+    except ParsingError as e:
+        _logger.critical("Error parsing rule from user input: %s (%s)", single_rule, e)
+        raise click.BadParameter(
+            f"Error: The rule from user input cannot be parsed: {e}",
+        ) from e
 
-    # Verify that a rule was parsed correctly.
-    if rule is None:
-        msg = f"Error parsing rule from user input: {single_rule}"
-        _logger.critical(msg)
-        raise click.BadParameter(f"Error: {msg}")
-
-    if not is_valid_rule(rule):
-        msg = f"Error parsing rule from user input: {single_rule}"
-        _logger.critical(msg)
-        raise click.BadParameter(f"Error: {msg}")
+    invalid_reason = get_invalid_rule_reason(rule)
+    if invalid_reason is not None:
+        _logger.critical(
+            "Error parsing rule from user input: %s (%s)",
+            single_rule,
+            invalid_reason,
+        )
+        raise click.BadParameter(
+            f"Error: The rule from user input is invalid: {invalid_reason}",
+        )
 
     _logger.debug("Processing rule: %s", get_rule_option(rule, "sid"))
 
@@ -454,127 +473,72 @@ def __main_single_rule(
     write_output(OutputReport(rules=[rule_report]), out)
 
 
-def process_rules_file(  # noqa: C901, PLR0912, PLR0915
+def process_rules_file(
     rules: str,
     evaluate_disabled: bool,
     checkers: Optional[Sequence[CheckerInterface]] = None,
+    *,
+    encoding: str = "utf-8",
 ) -> OutputReport:
     """Processes a rule file and returns a list of rules and their issues.
 
-    Args:
-    rules: A path to a Suricata rules file.
-    evaluate_disabled: A flag indicating whether disabled rules should be evaluated.
-    checkers: The checkers to be used when processing the rule file.
+    Invalid rules are logged with the reason and not checked.
 
-    Returns:
-        A list of rules and their issues.
-
-    Raises:
-        RuntimeError: If no checkers could be automatically discovered.
-
+    :param rules: A path to a Suricata rules file
+    :param evaluate_disabled: A flag indicating whether disabled rules should be evaluated
+    :param checkers: The checkers to be used when processing the rule file
+    :param encoding: The encoding of the rule file
+    :returns: A list of rules and their issues
+    :raises RuntimeError: When no checkers could be automatically discovered
+    :raises UnicodeDecodeError: When the rule file is not valid in `encoding`
     """
     if checkers is None:
         checkers = get_checkers()
 
+    if len(checkers) == 0:
+        msg = "No checkers provided for processing rules."
+        _logger.error(msg)
+        raise RuntimeError(msg)
+
+    _logger.info("Processing rule file: %s", rules)
+
     output = OutputReport()
 
-    with (
-        open(
-            os.path.normpath(rules),
-            buffering=io.DEFAULT_BUFFER_SIZE,
-        ) as rules_fh,
+    for parsed_rule in parse_rules_file(
+        rules,
+        include_disabled=evaluate_disabled,
+        encoding=encoding,
     ):
-        if len(checkers) == 0:
-            msg = "No checkers provided for processing rules."
-            _logger.error(msg)
-            raise RuntimeError(msg)
+        rule = parsed_rule.rule
 
-        _logger.info("Processing rule file: %s", rules)
-
-        collected_multiline_parts: Optional[str] = None
-        multiline_begin_number: Optional[int] = None
-
-        for number, line in enumerate(rules_fh.readlines(), start=1):
-            # First work on collecting and parsing multiline rules
-            if line.rstrip("\r\n").endswith("\\"):
-                multiline_part = line.rstrip("\r\n")[:-1]
-
-                if collected_multiline_parts is None:
-                    collected_multiline_parts = multiline_part
-                    multiline_begin_number = number
-                else:
-                    collected_multiline_parts += multiline_part.lstrip()
-
-                continue
-
-            # Process final part of multiline rule if one is being collected
-            if collected_multiline_parts is not None:
-                collected_multiline_parts += line.lstrip()
-
-                rule_line = collected_multiline_parts.strip()
-
-                collected_multiline_parts = None
-            # If no multiline rule is being collected process as a potential single line rule
-            else:
-                if len(line.strip()) == 0:
-                    continue
-
-                if line.strip().startswith("#"):
-                    if evaluate_disabled:
-                        # Verify that this line is a rule and not a comment
-                        if parse(line) is None:
-                            # Log the comment since it may be a invalid rule
-                            _logger.warning(
-                                "Ignoring comment on line %i: %s",
-                                number,
-                                line,
-                            )
-                            continue
-                    else:
-                        # Skip the rule
-                        continue
-
-                rule_line = line.strip()
-
-            try:
-                rule: Optional[Rule] = parse(rule_line)
-            except ParsingError:
-                _logger.error(
-                    "Internal error in parsing of rule on line %i: %s",
-                    number,
-                    rule_line,
-                )
-                rule = None
-
-            # Parse comment and potential ignore comment to ignore rules
-            ignore = __parse_type_ignore(rule)
-
-            # Verify that a rule was parsed correctly.
-            if rule is None:
-                _logger.error("Error parsing rule on line %i: %s", number, rule_line)
-                continue
-
-            if not is_valid_rule(rule):
-                _logger.error("Invalid rule on line %i: %s", number, rule_line)
-                continue
-
-            _logger.debug(
-                "Processing rule: %s on line %i",
-                get_rule_option(rule, "sid"),
-                number,
+        invalid_reason = get_invalid_rule_reason(rule)
+        if invalid_reason is not None:
+            _logger.error(
+                "Invalid rule on line %i: %s (%s)",
+                parsed_rule.line_end,
+                rule.raw,
+                invalid_reason,
             )
+            continue
 
-            rule_report: RuleReport = analyze_rule(
-                rule,
-                checkers=checkers,
-                ignore=ignore,
-            )
-            rule_report.line_begin = multiline_begin_number or number
-            rule_report.line_end = number
+        # Parse comment and potential ignore comment to ignore rules
+        ignore = __parse_type_ignore(rule)
 
-            output.rules.append(rule_report)
+        _logger.debug(
+            "Processing rule: %s on line %i",
+            get_rule_option(rule, "sid"),
+            parsed_rule.line_end,
+        )
 
-            multiline_begin_number = None
+        rule_report: RuleReport = analyze_rule(
+            rule,
+            checkers=checkers,
+            ignore=ignore,
+        )
+        rule_report.line_begin = parsed_rule.line_begin
+        rule_report.line_end = parsed_rule.line_end
+
+        output.rules.append(rule_report)
 
     _logger.info("Completed processing rule file: %s", rules)
 
@@ -591,7 +555,10 @@ def __parse_type_ignore(rule: Optional[Rule]) -> Optional[Sequence[str]]:
     if ignore_value is None:
         return []
 
-    return ignore_value.strip(' "').split(",")
+    # Strip each entry, so that `suricata-check "S.*, C.*"` ignores `C.*` too.
+    # Empty entries are dropped: an empty regex would suppress every issue.
+    entries = (entry.strip() for entry in ignore_value.strip(' "').split(","))
+    return [entry for entry in entries if entry]
 
 
 def analyze_rule(
@@ -599,20 +566,13 @@ def analyze_rule(
     checkers: Optional[Sequence[CheckerInterface]] = None,
     ignore: Optional[Sequence[str]] = None,
 ) -> RuleReport:
-    """Checks a rule and returns a dictionary containing the rule and a list of issues found.
+    """Checks a rule and returns a report containing the rule and a list of issues found.
 
-    Args:
-    rule: The rule to be checked.
-    checkers: The checkers to be used to check the rule.
-    ignore: Regular expressions to match checker codes to ignore
-
-    Returns:
-    A list of issues found in the rule.
-    Each issue is typed as a `dict`.
-
-    Raises:
-    InvalidRuleError: If the rule does not follow the Suricata syntax.
-
+    :param rule: The rule to be checked
+    :param checkers: The checkers to be used to check the rule
+    :param ignore: Regular expressions to match checker codes to ignore
+    :returns: A report containing the rule and the issues found in it
+    :raises InvalidRuleError: When the rule does not follow the Suricata syntax
     """
     if not is_valid_rule(rule):
         raise InvalidRuleError(rule.raw)

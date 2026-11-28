@@ -9,8 +9,12 @@ from suricata_check.utils.checker import (
     is_rule_option_set,
     is_rule_suboption_set,
 )
-from suricata_check.utils.checker_typing import ISSUES_TYPE, Issue
+from suricata_check.utils.checker_typing import ISSUES_TYPE
 from suricata_check.utils.rule import Rule
+
+__all__ = [
+    "BestChecker",
+]
 
 
 class BestChecker(CheckerInterface):
@@ -39,7 +43,8 @@ class BestChecker(CheckerInterface):
             or is_rule_suboption_set(rule, "flowbits", "noalert")
         ) and not is_rule_option_set(rule, "target"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="C100",
                     message="""\
 The rule does not use the `target` Suricata meta option.
@@ -50,7 +55,8 @@ Consider adding the `target` option to specify which IP address is the target of
 
         if not is_rule_suboption_set(rule, "metadata", "created_at"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="C101",
                     message="""\
 The rule does not use set the `created_at` metadata option.
@@ -59,13 +65,15 @@ Consider adding the `created_at` metadata option to inform users of the recency 
                 ),
             )
 
+        rev = get_rule_option(rule, "rev", int)
         if (
-            is_rule_option_set(rule, "rev")
-            and int(get_rule_option(rule, "rev")) > 1  # type: ignore reportArgumentType
+            rev is not None
+            and rev > 1
             and not is_rule_suboption_set(rule, "metadata", "updated_at")
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="C102",
                     message="""\
 The rule does not use set the `updated_at` metadata option while it has been revised since creation.
@@ -79,7 +87,8 @@ Consider adding the `updated_at` metadata option to inform users of the recency 
             or is_rule_suboption_set(rule, "flowbits", "noalert")
         ) and not is_rule_option_set(rule, "classtype"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="C103",
                     message="""\
 The rule does not set the `classtype` Suricata meta option.

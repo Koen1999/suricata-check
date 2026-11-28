@@ -7,9 +7,14 @@ from typing import Optional
 
 from suricata_check.checkers.interface import CheckerInterface
 from suricata_check.utils.checker import get_rule_option
-from suricata_check.utils.checker_typing import ISSUES_TYPE, Issue
+from suricata_check.utils.checker_typing import ISSUES_TYPE
 from suricata_check.utils.regex_provider import get_regex_provider
 from suricata_check.utils.rule import Rule
+
+__all__ = [
+    "SID_ALLOCATION",
+    "SidChecker",
+]
 
 SID_ALLOCATION: Mapping[str, Sequence[tuple[int, int]]] = {
     "local": [(1000000, 1999999)],
@@ -56,11 +61,10 @@ class SidChecker(CheckerInterface):
     ) -> ISSUES_TYPE:
         issues: ISSUES_TYPE = []
 
-        sid = get_rule_option(rule, "sid")
-        msg = get_rule_option(rule, "msg")
+        sid = get_rule_option(rule, "sid", int)
+        msg = get_rule_option(rule, "msg", str)
 
         if sid is not None and msg is not None:
-            sid = int(sid)
             range_name = self.__get_range_name(sid, SID_ALLOCATION)
             prefix = self.__get_msg_prefix(msg)
 
@@ -70,7 +74,8 @@ class SidChecker(CheckerInterface):
                 and range_name != "local"
             ):
                 issues.append(
-                    Issue(
+                    self._create_issue(
+                        rule=rule,
                         code="S300",
                         message=f"""\
 Allocation to reserved SID range, whereas no range is reserved for the rule.
@@ -81,7 +86,8 @@ Consider using an sid in one of the following ranges: {SID_ALLOCATION["local"]}.
 
             if prefix not in SID_ALLOCATION.keys() and range_name is None:
                 issues.append(
-                    Issue(
+                    self._create_issue(
+                        rule=rule,
                         code="S301",
                         message=f"""\
 Allocation to unallocated SID range, whereas local range should be used.
@@ -96,7 +102,8 @@ Consider using an sid in one of the following ranges: {SID_ALLOCATION["local"]}.
                 and not (range_name + " ").startswith(prefix + " ")
             ):
                 issues.append(
-                    Issue(
+                    self._create_issue(
+                        rule=rule,
                         code="S302",
                         message=f"""\
 Allocation to wrong reserved SID range, whereas another reserved range should be used.
@@ -107,7 +114,8 @@ Consider using an sid in one of the following ranges: {SID_ALLOCATION[prefix]}.\
 
             if prefix in SID_ALLOCATION.keys() and range_name is None:
                 issues.append(
-                    Issue(
+                    self._create_issue(
+                        rule=rule,
                         code="S303",
                         message=f"""\
 Allocation to unallocated SID range, whereas a reserved range should be used.

@@ -11,9 +11,13 @@ from suricata_check.utils.checker import (
     is_rule_option_set,
     is_rule_suboption_set,
 )
-from suricata_check.utils.checker_typing import ISSUES_TYPE, Issue
+from suricata_check.utils.checker_typing import ISSUES_TYPE
 from suricata_check.utils.regex_provider import get_regex_provider
 from suricata_check.utils.rule import Rule
+
+__all__ = [
+    "StateChecker",
+]
 
 _regex_provider = get_regex_provider()
 
@@ -63,7 +67,8 @@ class StateChecker(CheckerInterface):
             sequence=[suboption[0] for suboption in get_rule_suboptions(rule, "flow")],
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S500",
                     message="""\
 The rule specifies the connection state after the connection direction in the `flow` option.
@@ -78,7 +83,8 @@ Consider specifying the connection state first like `established,to_server`.\
             "from_server",
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S501",
                     message="""\
 The rule has set `from_client` or `from_server` as a `flow` option.
@@ -89,7 +95,8 @@ Consider using `to_client` or `to_server` instead.\
 
         if is_rule_option_always_equal_to_regex(rule, "flowbits", _S510_REGEX) is False:
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S510",
                     message="""\
 The rule sets flowbits with a non-standard name.
@@ -113,7 +120,8 @@ Consider using `RULESET.description` as name for the flowbit.\
             )
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S511",
                     message="""\
 The rule (un)sets a flowbit but does not use the noalert option.
@@ -124,7 +132,8 @@ Consider using the noalert option to prevent unnecessary alerts.\
 
         if is_rule_option_always_equal_to_regex(rule, "xbits", _S520_REGEX) is False:
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S520",
                     message="""\
 The rule sets xbits with a non-standard name.
@@ -145,7 +154,8 @@ Consider using `RULESET.description` as name for the xbit.\
             )
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S521",
                     message="""\
 The rule (un)sets a xbit but does not use the noalert option.
@@ -160,7 +170,8 @@ Consider using the noalert option to prevent unnecessary alerts.\
             "expire",
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S522",
                     message="""\
 The rule sets a xbit but does not explcitly set the expire option.

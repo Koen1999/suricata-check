@@ -98,6 +98,10 @@ markers = """
     serial: marks tests as unsuitable for concurrent execution with other tests
     slow: marks tests as slow
 """
+filterwarnings = [
+    "ignore:.*Skipping update check because local changes are detected:RuntimeWarning",
+    "ignore:.*Ignoring comment on line:RuntimeWarning",
+]
 addopts = """
     -p no:logging
     -m "not slow"
@@ -169,6 +173,7 @@ select = [
   "RUF",
 ]
 ignore = [
+  "ICN001",
   "N807",
   "UP032",
 ]

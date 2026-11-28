@@ -9,6 +9,12 @@ if TYPE_CHECKING:
 
     import regex
 
+__all__ = [
+    "Match",
+    "Pattern",
+    "get_regex_provider",
+]
+
 _logger = logging.getLogger(__name__)
 
 # Import the fastest regex provider available:

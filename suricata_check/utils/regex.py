@@ -3,17 +3,78 @@
 import logging
 from collections.abc import Iterable, Sequence
 from functools import lru_cache
+from typing import Optional
 
 from suricata_check.utils.regex_provider import Pattern
 from suricata_check.utils.regex_provider import (
     get_regex_provider as _get_regex_provider,
 )
 from suricata_check.utils.rule import Rule
+from suricata_check.utils.rule._constants import SURICATA_ACTIONS
+
+__all__ = [
+    "ADDRESS_GROUPS",
+    "ALL_DETECTION_KEYWORDS",
+    "ALL_KEYWORDS",
+    "ALL_METADATA_KEYWORDS",
+    "ALL_MODIFIER_KEYWORDS",
+    "ALL_TRANSFORMATION_KEYWORDS",
+    "ALL_VARIABLES",
+    "APP_LAYER_KEYWORDS",
+    "BASE64_BUFFER_KEYWORDS",
+    "BASE64_TRANSFORMATION_KEYWORDS",
+    "BUFFER_ABSENCE_KEYWORDS",
+    "BUFFER_KEYWORDS",
+    "CLASSTYPES",
+    "COMPATIBILITY_MODIFIER_KEYWORDS",
+    "CONTENT_KEYWORDS",
+    "DCERPC_SPECIFIC_KEYWORDS",
+    "DNS_SPECIFIC_KEYWORDS",
+    "FLOW_KEYWORDS",
+    "FLOW_OPTIONS",
+    "FLOW_STREAM_KEYWORDS",
+    "FTP_KEYWORDS",
+    "HEADER_REGEX",
+    "HTTP_SPECIFIC_KEYWORDS",
+    "ICMP_SPECIFIC_KEYWORDS",
+    "IP_ADDRESS_REGEX",
+    "IP_SPECIFIC_KEYWORDS",
+    "JA3_JA4_KEYWORDS",
+    "LUA_KEYWORDS",
+    "MATCH_LOCATION_KEYWORDS",
+    "METADATA_DATE_KEYWORDS",
+    "METADATA_NON_DATE_KEYWORDS",
+    "MODIFIER_KEYWORDS",
+    "NON_FUNCTIONAL_KEYWORDS",
+    "OTHER_BUFFERS",
+    "OTHER_KEYWORDS",
+    "OTHER_PAYLOAD_KEYWORDS",
+    "PERFORMANCE_DETECTION_OPTIONS",
+    "POINTER_MOVEMENT_KEYWORDS",
+    "PORT_GROUPS",
+    "PROTOCOL_SPECIFIC_KEYWORDS",
+    "SIZE_KEYWORDS",
+    "SSH_SPECIFIC_KEYWORDS",
+    "STATEFUL_KEYWORDS",
+    "STICKY_BUFFER_NAMING",
+    "STREAM_KEYWORDS",
+    "SURICATA_CHECK_METADATA_KEYWORDS",
+    "TCP_SPECIFIC_KEYWORDS",
+    "THRESHOLD_KEYWORDS",
+    "TLS_SPECIFIC_KEYWORDS",
+    "TRANSFORMATION_KEYWORDS",
+    "UDP_SPECIFIC_KEYWORDS",
+    "get_invalid_rule_reason",
+    "get_options_regex",
+    "get_rule_group_entries",
+    "get_variable_groups",
+    "is_valid_rule",
+]
 
 _logger = logging.getLogger(__name__)
 _regex_provider = _get_regex_provider()
 
-LRU_CACHE_SIZE = 10
+_LRU_CACHE_SIZE = 10
 
 ADDRESS_GROUPS = (
     "HOME_NET",
@@ -105,6 +166,7 @@ NON_FUNCTIONAL_KEYWORDS = (
     "msg",
     "priority",
     "reference",
+    "requires",
     "rev",
     "sid",
     "target",
@@ -256,6 +318,8 @@ OTHER_PAYLOAD_KEYWORDS = (
     "byte_test",
     "isdataat",
 )
+
+BUFFER_ABSENCE_KEYWORDS = ("absent",)
 
 IP_SPECIFIC_KEYWORDS = (
     "ip_proto",
@@ -428,6 +492,7 @@ ALL_DETECTION_KEYWORDS: Sequence[str] = tuple(
                 ALL_MODIFIER_KEYWORDS,
                 MATCH_LOCATION_KEYWORDS,
                 OTHER_PAYLOAD_KEYWORDS,
+                BUFFER_ABSENCE_KEYWORDS,
                 PROTOCOL_SPECIFIC_KEYWORDS,
                 PERFORMANCE_DETECTION_OPTIONS,
                 LUA_KEYWORDS,
@@ -507,9 +572,7 @@ IP_ADDRESS_REGEX = _regex_provider.compile(r"^.*\d+\.\d+\.\d+\.\d+.*$")
 _GROUP_REGEX = _regex_provider.compile(r"^(!)?\[(.*)\]$")
 _VARIABLE_GROUP_REGEX = _regex_provider.compile(r"^!?\$([A-Z\_]+)$")
 
-_ACTION_REGEX = _regex_provider.compile(
-    r"(alert|pass|drop|reject|rejectsrc|rejectdst|rejectboth)",
-)
+_ACTION_REGEX = _regex_provider.compile(rf"({'|'.join(SURICATA_ACTIONS)})")
 _PROTOCOL_REGEX = _regex_provider.compile(r"[a-z0-3\-]+")
 _ADDR_REGEX = _regex_provider.compile(r"[a-zA-Z0-9\$_\!\[\],\s/\.]+")
 _PORT_REGEX = _regex_provider.compile(r"[a-zA-Z0-9\$_\!\[\],\s:]+")
@@ -526,7 +589,6 @@ _RULE_REGEX = _regex_provider.compile(
 )
 
 
-@lru_cache(maxsize=LRU_CACHE_SIZE)
 def __escape_regex(s: str) -> str:
     # Escape the escape character first
     s = s.replace("\\", "\\\\")
@@ -555,7 +617,6 @@ def get_options_regex(options: Iterable[str]) -> Pattern:
     return __get_options_regex(tuple(sorted(options)))
 
 
-@lru_cache(maxsize=LRU_CACHE_SIZE)
 def __get_options_regex(options: Sequence[str]) -> Pattern:
     return _regex_provider.compile(
         "(" + "|".join([__escape_regex(option) for option in options]) + ")",
@@ -599,7 +660,7 @@ def get_variable_groups(value: str) -> Sequence[str]:
     return __get_variable_groups(value)
 
 
-@lru_cache(maxsize=LRU_CACHE_SIZE)
+@lru_cache(maxsize=_LRU_CACHE_SIZE)
 def __get_variable_groups(value: str) -> Sequence[str]:
     entries = get_rule_group_entries(value)
     variable_groups = []
@@ -611,26 +672,27 @@ def __get_variable_groups(value: str) -> Sequence[str]:
     return variable_groups
 
 
-def get_rule_body(rule: Rule) -> str:
-    """Returns the body of a rule."""
-    return __get_rule_body(rule)
-
-
-@lru_cache(maxsize=LRU_CACHE_SIZE)
-def __get_rule_body(rule: Rule) -> str:
-    match = _BODY_REGEX.search(rule.raw)
-
-    if match is None:
-        msg = f"Could not extract rule body from rule: {rule.raw}"
-        _logger.critical(msg)
-        raise RuntimeError(msg)
-
-    return match.group(0)
-
-
 def is_valid_rule(rule: Rule) -> bool:
-    """Checks if a rule is valid."""
-    if _RULE_REGEX.match(rule.raw) is None:
-        return False
+    """Checks if a rule follows the Suricata rule syntax.
 
-    return True
+    Option values are not checked, so a rule with e.g. `priority:high` is valid.
+    """
+    return get_invalid_rule_reason(rule) is None
+
+
+def get_invalid_rule_reason(rule: Rule) -> Optional[str]:
+    """Returns why a rule does not follow the Suricata rule syntax, or `None` if it does."""
+    if rule.options:
+        # Checked first, as the syntax regex is exponential for a last option without `;`.
+        last = rule.options[-1]
+        position = last.position
+        assert position is not None
+        if last.raw.startswith(")"):
+            return "The rule has text after the closing parenthesis of its options"
+        if ";" not in rule.raw[position.stop : position.end]:
+            return "The last option does not end with a semicolon"
+
+    if _RULE_REGEX.match(rule.raw) is None:
+        return "The rule does not follow the Suricata rule syntax"
+
+    return None

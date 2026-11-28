@@ -8,9 +8,13 @@ import logging
 from collections.abc import Iterable, Mapping
 from typing import Optional
 
-from suricata_check.utils.checker import get_rule_option, is_rule_option_set
-from suricata_check.utils.checker_typing import ISSUES_TYPE
+from suricata_check.utils.checker import get_rule_option
+from suricata_check.utils.checker_typing import ISSUES_TYPE, Issue
 from suricata_check.utils.rule import Rule
+
+__all__ = [
+    "CheckerInterface",
+]
 
 _logger = logging.getLogger(__name__)
 
@@ -54,52 +58,42 @@ class CheckerInterface:
     ) -> ISSUES_TYPE:
         """Checks a rule and returns a list of issues found."""
         self.__log_rule_processing(rule)
-        return self.__add_checker_metadata(
-            self.__add_issue_metadata(self.__filter_issues(self._check_rule(rule))),
-        )
+        return self.__filter_issues(self._check_rule(rule))
 
     @abc.abstractmethod
     def _check_rule(
         self: "CheckerInterface",
         rule: Rule,
     ) -> ISSUES_TYPE:
-        """Checks a rule and returns a list of issues found."""
+        """Checks a rule and returns a list of issues found.
+
+        Create issues with `_create_issue`.
+        """
+
+    def _create_issue(
+        self: "CheckerInterface",
+        rule: Rule,
+        code: str,
+        message: str,
+    ) -> Issue:
+        """Returns an issue of the given type for the rule, with the metadata of the checker."""
+        return Issue(
+            code=code,
+            message=message,
+            severity=self.codes.get(code, {}).get("severity"),
+            checker=self.__class__.__name__,
+            rule=rule,
+        )
 
     def __log_rule_processing(
         self: "CheckerInterface",
         rule: Rule,
     ) -> None:
-        sid: Optional[int] = None
-        if is_rule_option_set(rule, "sid"):
-            sid_str = get_rule_option(rule, "sid")
-            assert sid_str is not None
-            sid = int(sid_str)
-
-        _logger.debug("Running %s on rule %s", self.__class__.__name__, sid)
-
-    def __add_issue_metadata(
-        self: "CheckerInterface",
-        issues: ISSUES_TYPE,
-    ) -> ISSUES_TYPE:
-        """Given a list of issues, return the same list with metadata from the issue types."""
-        for issue in issues:
-            metadata = self.codes[issue.code]
-            if "severity" in metadata:
-                issue.severity = metadata["severity"]
-
-        return issues
-
-    def __add_checker_metadata(
-        self: "CheckerInterface",
-        issues: ISSUES_TYPE,
-    ) -> ISSUES_TYPE:
-        """Given a list of issues, return the same list with metadata from the checker."""
-        name = self.__class__.__name__
-
-        for issue in issues:
-            issue.checker = name
-
-        return issues
+        _logger.debug(
+            "Running %s on rule %s",
+            self.__class__.__name__,
+            get_rule_option(rule, "sid"),
+        )
 
     def __filter_issues(
         self: "CheckerInterface",

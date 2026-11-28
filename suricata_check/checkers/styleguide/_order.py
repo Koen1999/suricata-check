@@ -14,7 +14,7 @@ from suricata_check.utils.checker import (
     is_rule_option_put_before,
     is_rule_option_set,
 )
-from suricata_check.utils.checker_typing import ISSUES_TYPE, Issue
+from suricata_check.utils.checker_typing import ISSUES_TYPE
 from suricata_check.utils.regex import (
     ALL_DETECTION_KEYWORDS,
     ALL_TRANSFORMATION_KEYWORDS,
@@ -27,17 +27,20 @@ from suricata_check.utils.regex import (
     POINTER_MOVEMENT_KEYWORDS,
     SIZE_KEYWORDS,
     TRANSFORMATION_KEYWORDS,
-    get_rule_body,
 )
 from suricata_check.utils.regex_provider import get_regex_provider
 from suricata_check.utils.rule import Rule
+
+__all__ = [
+    "OrderChecker",
+]
 
 _regex_provider = get_regex_provider()
 
 
 # Regular expressions are placed here such that they are compiled only once.
 # This has a significant impact on the performance.
-REGEX_S210 = _regex_provider.compile(
+_REGEX_S210 = _regex_provider.compile(
     r"^\(.*content\s*:.*;\s*content\s*:.*;.*(depth|offset)\s*:.*\)$",
 )
 
@@ -103,11 +106,12 @@ class OrderChecker(CheckerInterface):
     ) -> ISSUES_TYPE:
         issues: ISSUES_TYPE = []
 
-        body = get_rule_body(rule)
+        body = rule.body
 
         if is_rule_option_first(rule, "msg") is not True:
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S200",
                     message="""The rule body does not have msg as the first option.
 Consider reording to make msg the first option.""",
@@ -116,7 +120,8 @@ Consider reording to make msg the first option.""",
 
         if is_rule_option_put_before(rule, "reference", ("content", "pcre")) is True:
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S201",
                     message="""The rule body contains the reference option before the detection logic.
 Consider reording to put the detection logic directly after the msg option.""",
@@ -125,7 +130,8 @@ Consider reording to put the detection logic directly after the msg option.""",
 
         if is_rule_option_put_before(rule, "classtype", ("reference",)) is True:
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S202",
                     message="""The rule body contains the classtype option before the reference option.
 Consider reording to put the classtype option directly after the reference option.""",
@@ -134,7 +140,8 @@ Consider reording to put the classtype option directly after the reference optio
 
         if is_rule_option_put_before(rule, "classtype", ("content", "pcre")) is True:
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S203",
                     message="""The rule body contains the classtype option before the detection logic.
 Consider reording to put the classtype option directly after the detection logic.""",
@@ -143,7 +150,8 @@ Consider reording to put the classtype option directly after the detection logic
 
         if is_rule_option_put_before(rule, "sid", ("classtype",)) is True:
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S204",
                     message="""The rule body contains the sid option before the classtype option.
 Consider reording to put the sid option directly after the classtype option.""",
@@ -152,7 +160,8 @@ Consider reording to put the sid option directly after the classtype option.""",
 
         if is_rule_option_put_before(rule, "sid", ("reference",)) is True:
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S205",
                     message="""The rule body contains the sid option before the reference option.
 Consider reording to put the sid option directly after the reference option.""",
@@ -161,7 +170,8 @@ Consider reording to put the sid option directly after the reference option.""",
 
         if is_rule_option_put_before(rule, "sid", ("content", "pcre")) is True:
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S206",
                     message="""The rule body contains the sid option before the detection logic.
 Consider reording to put the sid option directly after the detection logic.""",
@@ -170,7 +180,8 @@ Consider reording to put the sid option directly after the detection logic.""",
 
         if is_rule_option_put_before(rule, "rev", ("sid",)) is True:
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S207",
                     message="""The rule body contains the rev option before the sid option.
 Consider reording to put the rev option directly after the sid option.""",
@@ -179,7 +190,8 @@ Consider reording to put the rev option directly after the sid option.""",
 
         if is_rule_option_put_before(rule, "metadata", ("sid", "rev")) is True:
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S208",
                     message="""The rule body contains does not have the metadata option as the last option.
 Consider making metadata the last option.""",
@@ -187,13 +199,14 @@ Consider making metadata the last option.""",
             )
 
         if (
-            REGEX_S210.match(
+            _REGEX_S210.match(
                 body,
             )
             is not None
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S210",
                     message="""The rule body contains a content matches modified by depth or offset \
 that is not the first content match.
@@ -203,7 +216,8 @@ Consider moving the modified content match to the beginning of the detection opt
 
         if count_rule_options(rule, "depth") > 1:
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S211",
                     message="""The rule body contains more than one content matche modified by depth.
 Consider making the second content match relative to the first using the within option.""",
@@ -212,7 +226,8 @@ Consider making the second content match relative to the first using the within 
 
         if count_rule_options(rule, "offset") > 1:
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S212",
                     message="""The rule body contains more than one content matche modified by offset.
 Consider making the second content match relative to the first using the distance option.""",
@@ -224,7 +239,8 @@ Consider making the second content match relative to the first using the distanc
             and get_rule_option_position(rule, "flow") != 1
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S220",
                     message="""The rule flow option is set but not directly following the msg option.
 Consider moving the flow option to directly after the msg option.""",
@@ -240,7 +256,8 @@ Consider moving the flow option to directly after the msg option.""",
             is False
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S221",
                     message="""The rule contains flow or stream keywords before the flow option in the rule body.
 Consider moving the flow option to before the flow and/or stream keywords.""",
@@ -256,7 +273,8 @@ Consider moving the flow option to before the flow and/or stream keywords.""",
             is True
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S222",
                     message="""The rule contains flow or stream keywords after content buffers or detection logic.
 Consider moving the flow and/or stream keywords to before content buffers and detection options.""",
@@ -272,7 +290,8 @@ Consider moving the flow and/or stream keywords to before content buffers and de
             is True
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S223",
                     message="""The rule contains the urilen option before the flow or stream keywords in the rule body.
 Consider moving the urilen option to after the flow and/or stream keywords.""",
@@ -288,7 +307,8 @@ Consider moving the urilen option to after the flow and/or stream keywords.""",
             is False
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S224",
                     message="""The rule contains the urilen option after content buffers or detection logic.
 Consider moving the urilen option to before content buffers and detection options.""",
@@ -310,7 +330,8 @@ Consider moving the urilen option to before content buffers and detection option
                 is True
             ):
                 issues.append(
-                    Issue(
+                    self._create_issue(
+                        rule=rule,
                         code="S230",
                         message="""The rule contains pointer movement before the content option in sequence {}.
 Consider moving the pointer movement options to after the content option.""".format(
@@ -337,7 +358,8 @@ Consider moving the pointer movement options to after the content option.""".for
                 is True
             ):
                 issues.append(
-                    Issue(
+                    self._create_issue(
+                        rule=rule,
                         code="S231",
                         message="""The rule contains the fast_pattern option before \
 size options, transformation options, the content option or pointer movement options in sequence {}.
@@ -367,7 +389,8 @@ size options, transformation options, the content option or pointer movement opt
                 is True
             ):
                 issues.append(
-                    Issue(
+                    self._create_issue(
+                        rule=rule,
                         code="S232",
                         message="""The rule contains the nocase option before \
 size options, transformation options, the content option, pointer movement options, or fast_pattern option in sequence {}.
@@ -393,7 +416,8 @@ size options, transformation options, the content option, pointer movement optio
                 is True
             ):
                 issues.append(
-                    Issue(
+                    self._create_issue(
+                        rule=rule,
                         code="S233",
                         message="""The rule contains modifier options before the content option.
 Consider moving the modifier options to after the content option.""",
@@ -415,7 +439,8 @@ Consider moving the modifier options to after the content option.""",
                 is True
             ):
                 issues.append(
-                    Issue(
+                    self._create_issue(
+                        rule=rule,
                         code="S234",
                         message="""The rule contains other detection options before \
 size options, transformation options, the content option, pointer movement options, nocase option, or fast_pattern option.
@@ -441,7 +466,8 @@ size options, transformation options,  the content option, pointer movement opti
                 is True
             ):
                 issues.append(
-                    Issue(
+                    self._create_issue(
+                        rule=rule,
                         code="S235",
                         message="""The rule contains other size options after \
 any transformation options, content option or other detection options.
@@ -464,7 +490,8 @@ Consider moving the size options to after any transformation options, content op
                 is True
             ):
                 issues.append(
-                    Issue(
+                    self._create_issue(
+                        rule=rule,
                         code="S236",
                         message="""The rule contains other transformation options after \
 any content option or other detection options.
@@ -481,7 +508,8 @@ Consider moving the transformation options to after any content option or other 
             is True
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S240",
                     message="""The rule contains the threshold option before some detection option.
 Consider moving the threshold option to after the detection options.""",
@@ -497,7 +525,8 @@ Consider moving the threshold option to after the detection options.""",
             is False
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S241",
                     message="""The rule contains the threshold option after the reference and/or sid option.
 Consider moving the threshold option to before the reference and sid options.""",

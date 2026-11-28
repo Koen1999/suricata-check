@@ -10,9 +10,13 @@ from suricata_check.utils.checker import (
     is_rule_option_set,
     is_rule_suboption_set,
 )
-from suricata_check.utils.checker_typing import ISSUES_TYPE, Issue
+from suricata_check.utils.checker_typing import ISSUES_TYPE
 from suricata_check.utils.regex_provider import get_regex_provider
 from suricata_check.utils.rule import Rule
+
+__all__ = [
+    "MsgChecker",
+]
 
 _regex_provider = get_regex_provider()
 
@@ -85,7 +89,8 @@ class MsgChecker(CheckerInterface):
             _S400_REGEX,
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S400",
                     message="""\
 The rule has a non-standard format for the msg field.
@@ -100,7 +105,8 @@ Consider changing the msg field to `RULESET CATEGORY Description`.\
             and not is_rule_option_equal_to_regex(rule, "msg", _S401_REGEX)
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S401",
                     message="""\
 The rule describes malware but does not specify the paltform or malware family in the msg field.
@@ -114,7 +120,8 @@ Consider changing the msg field to include `Platform/malfamily`.\
             or is_rule_suboption_set(rule, "flowbits", "noalert")
         ) and is_rule_option_equal_to_regex(rule, "msg", _S402_REGEX):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S402",
                     message="""\
 The rule uses vague keywords such as possible or unknown in the msg field.
@@ -126,7 +133,8 @@ Consider rephrasing to provide a more clear message for interpreting generated a
         for regex in _UNDESIRABLE_DATE_REGEXES:
             if is_rule_option_equal_to_regex(rule, "msg", regex):
                 issues.append(
-                    Issue(
+                    self._create_issue(
+                        rule=rule,
                         code="S403",
                         message="""\
 The rule uses a non-ISO date in the msg field.
@@ -138,7 +146,8 @@ Consider reformatting the date to ISO format (YYYY-MM-DD).\
 
         if is_rule_option_equal_to_regex(rule, "msg", _S404_REGEX):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S404",
                     message="""\
 The rule uses a different way of writing CnC (Command & Control) in the msg field.
@@ -153,7 +162,8 @@ Consider writing CnC instead.\
             _S405_REGEX,
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S405",
                     message="""\
 The rule likely detects malware but does not specify the file type in the msg field.
@@ -164,7 +174,8 @@ Consider specifying a file type such as `DOS` or `ELF64`.\
 
         if is_rule_option_equal_to_regex(rule, "msg", _S406_REGEX):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S406",
                     message="""\
 The rule specifies a domain name without escaping the label seperators.
@@ -175,7 +186,8 @@ Consider escaping the domain names by putting a space before the dot like `foo .
 
         if is_rule_option_equal_to_regex(rule, "msg", _S407_REGEX):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S407",
                     message="""\
 The rule specifies a domain name and escapes it in a non-standard way in the msg field.
@@ -186,7 +198,8 @@ Consider escaping the domain names by putting a space before the dot like `foo .
 
         if is_rule_option_equal_to_regex(rule, "msg", _S408_REGEX):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S408",
                     message="""\
 The rule specifies a domain name and escapes it in a non-standard way in the msg field.
@@ -198,10 +211,11 @@ Consider escaping the domain names by putting a space before the dot like `foo .
         # Note that all characters under 128 are ASCII
         if is_rule_option_set(rule, "msg") and any(
             ord(c) > 128  # noqa: PLR2004
-            for c in get_rule_option(rule, "msg")  # type: ignore reportOptionalIterable
+            for c in get_rule_option(rule, "msg", str)  # type: ignore reportOptionalIterable
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S409",
                     message="""\
 The rule uses non-ASCII characters in the msg field.

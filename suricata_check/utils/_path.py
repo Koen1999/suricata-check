@@ -3,6 +3,10 @@ import os
 
 import click
 
+__all__ = [
+    "find_rules_file",
+]
+
 _logger = logging.getLogger(__name__)
 
 

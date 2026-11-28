@@ -8,8 +8,12 @@ from suricata_check.utils.checker import (
     is_rule_option_set,
     is_rule_suboption_set,
 )
-from suricata_check.utils.checker_typing import ISSUES_TYPE, Issue
+from suricata_check.utils.checker_typing import ISSUES_TYPE
 from suricata_check.utils.rule import Rule
+
+__all__ = [
+    "UnexpectedChecker",
+]
 
 
 class UnexpectedChecker(CheckerInterface):
@@ -35,7 +39,8 @@ class UnexpectedChecker(CheckerInterface):
             or is_rule_suboption_set(rule, "xbits", "set")
         ) and (is_rule_option_set(rule, "threshold")):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="C000",
                     message="""\
 The rule uses the Suricata threshold option in combination with the setting of flowbits or xbits.
