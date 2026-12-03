@@ -31,13 +31,13 @@ class ExampleChecker(CheckerInterface):
 
 To detect issues, you can use utility functions provided in {py:obj}`suricata_check.utils.checker`. A lot of utility functions exist, and you are encouraged to check out the [Checker API Reference](https://suricata-check.teuwen.net/autoapi/suricata_check/utils/checker/index.html) for a complete overview. For example, it contains utility functions to check whether a Suricata option is (not) set, and enables asserting that atleast one or all option values are (not) equal to a certain value or regular expression.
 
-All you have to do to add new issue types is, to add the desired issue code (e.g. `E000`) to the {py:obj}`suricata_check.checkers.interface.CheckerInterface.codes` field of the class, and append a new {py:obj}`suricata_check.utils.typing.Issue` to the list of `issues` that is returned at the end of `_check_rule` depending on the output of the utlity function called from {py:obj}`suricata_check.utils.checker`. For example, we can add two new issue types as follows:
+All you have to do to add new issue types is, to add the desired issue code (e.g. `E000`) to the {py:obj}`suricata_check.checkers.interface.CheckerInterface.codes` field of the class, and append a new {py:obj}`suricata_check.utils.typing.Issue` to the list of `issues` that is returned at the end of `_check_rule` depending on the output of the utlity function called from {py:obj}`suricata_check.utils.checker`. Create issues with {py:obj}`suricata_check.checkers.interface.CheckerInterface._create_issue`, which takes the rule, the issue code and a message, and returns an issue with the severity of its issue type in `codes`, the name of the checker and the rule. For example, we can add two new issue types as follows:
 
 ```python
 import logging
 from suricata_check.checkers.interface import CheckerInterface
 from suricata_check.utils import checker
-from suricata_check.utils.typing import ISSUES_TYPE, Issue
+from suricata_check.utils.typing import ISSUES_TYPE
 
 
 class ExampleChecker(CheckerInterface):
@@ -54,7 +54,8 @@ class ExampleChecker(CheckerInterface):
 
         if checker.is_rule_option_set(rule, "msg"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="E000",
                     message="This rule sets the `msg` field!",
                 )
@@ -62,7 +63,8 @@ class ExampleChecker(CheckerInterface):
 
         if checker.is_rule_option_equal_to(rule, "sid", "1234"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="E001",
                     message="This rule has sid `1234`, which seems temporary.\nDo not forget to change it to an actual sid!",
                 )
@@ -106,7 +108,7 @@ Out of the box, no rules are actually tested but the structure of the codes prov
 
 ### Asserting expected issues for rules
 
-Usually, it is desirable to have atleast two tests for each issue type, i.e. one rule for which the issue is present and one rule for which it is not. To write a test, create a `suricata_check.utils.rule.Rule` object by using {py:obj}`suricata_check.utils.rule.parse` and pass this rule object to `self._test_issue` while also providing the issue code to check for and a boolean to indicate whether the issue should (not) be raised. The `_test_issue` function of the {py:obj}`suricata_check.tests.GenericChecker` class will under the hood perform various assertions, in addition to whether the issue is raised or not such as checking whether any undocumented issue codes are emitted, and whether the raised issue has the required metadata to describe the checker that raised the code. For example, to write tests for the two issues we created earlier, we can use the following code:
+Usually, it is desirable to have atleast two tests for each issue type, i.e. one rule for which the issue is present and one rule for which it is not. To write a test, create a {py:obj}`suricata_check.utils.rule.Rule` object from the rule text, as in `Rule(text)`, and pass this rule object to `self._test_issue` while also providing the issue code to check for and a boolean to indicate whether the issue should (not) be raised. The `_test_issue` function of the {py:obj}`suricata_check.tests.GenericChecker` class will under the hood perform various assertions, in addition to whether the issue is raised or not such as checking whether any undocumented issue codes are emitted, and whether the raised issue has the required metadata to describe the checker that raised the code. For example, to write tests for the two issues we created earlier, we can use the following code:
 
 ```python
 import logging
@@ -127,28 +129,28 @@ class TestExample(GenericChecker):
         self.checker = suricata_check_extension_example.checkers.ExampleChecker()
 
     def test_e000_bad(self):
-        rule = suricata_check.utils.rule.parse(
+        rule = suricata_check.utils.rule.Rule(
             """alert ip any any -> any any (msg:"Test"; sid:1;)""",
         )
 
         self._test_issue(rule, "E000", True)
 
     def test_e000_good(self):
-        rule = suricata_check.utils.rule.parse(
+        rule = suricata_check.utils.rule.Rule(
             """alert ip any any -> any any (sid:1;)""",
         )
 
         self._test_issue(rule, "E000", False)
 
     def test_e001_bad(self):
-        rule = suricata_check.utils.rule.parse(
+        rule = suricata_check.utils.rule.Rule(
             """alert ip any any -> any any (msg:"Test"; sid:1234;)""",
         )
 
         self._test_issue(rule, "E001", True)
 
     def test_e001_good(self):
-        rule = suricata_check.utils.rule.parse(
+        rule = suricata_check.utils.rule.Rule(
             """alert ip any any -> any any (msg:"Test"; sid:20101234;)""",
         )
 

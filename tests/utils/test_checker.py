@@ -11,14 +11,13 @@ import suricata_check
 
 @pytest.hookimpl(tryfirst=True)
 def test_get_rule_option_positions():
-    rule = suricata_check.utils.rule.parse(
+    rule = suricata_check.utils.rule.Rule(
         """alert tcp $HOME_NET any -> $EXTERNAL_NET any (\
 msg:"Test"; \
 content:"test"; \
 content:"test"; \
 sid:1;)""",
     )
-    assert rule is not None
 
     for name, expected in (
         ("msg", [0]),
@@ -135,7 +134,7 @@ def test_get_rule_detection_options_sequences(
     seperator_keywords: Iterable[str],
     expected_sequences: set[tuple[str]],
 ):
-    rule = suricata_check.utils.rule.parse(
+    rule = suricata_check.utils.rule.Rule(
         """alert tls $EXTERNAL_NET any -> $HTTP_SERVERS 443 (\
 msg:"KOEN HUNTING Inbound HTTPS (HTTP/TLS) Client Hello without Server Name Indication (SNI)"; \
 flow:established,to_server; \
@@ -169,7 +168,6 @@ classtype:non-standard-protocol; priority:2; gid:1999; sid:1999012; rev:1; \
 metadata:affected_product Any, attack_target Client_Endpoint, created_at 2024_03_06, deployment Perimeter, \
 performance_impact Low, signature_severity Minor;)""",
     )
-    assert rule is not None
 
     sequences = {
         tuple(sequence)
@@ -194,14 +192,13 @@ performance_impact Low, signature_severity Minor;)""",
 
 @pytest.hookimpl(tryfirst=True)
 def test_get_rule_option_position():
-    rule = suricata_check.utils.rule.parse(
+    rule = suricata_check.utils.rule.Rule(
         """alert tcp $HOME_NET any -> $EXTERNAL_NET any (\
 msg:"Test"; \
 content:"test"; \
 content:"test"; \
 sid:1;)""",
     )
-    assert rule is not None
 
     for name, expected in (
         ("msg", 0),
@@ -215,14 +212,13 @@ sid:1;)""",
 
 @pytest.hookimpl(tryfirst=True)
 def test__get_rule_options_positions():
-    rule = suricata_check.utils.rule.parse(
+    rule = suricata_check.utils.rule.Rule(
         """alert tcp $HOME_NET any -> $EXTERNAL_NET any (\
 msg:"Test"; \
 content:"test"; \
 content:"test"; \
 sid:1;)""",
     )
-    assert rule is not None
 
     names = ["msg", "content", "pcre"]
     expected = [0, 1, 2]
@@ -230,6 +226,46 @@ sid:1;)""",
     result = suricata_check.utils.checker.get_rule_options_positions(rule, names)
     if tuple(sorted(result)) != tuple(sorted(expected)):
         pytest.fail(str((names, expected, result, rule.raw)))
+
+
+_CAST_RULE = (
+    "alert tcp any 80 -> any any "
+    '(msg:"A"; sid:12; rev:-1; depth:1.5; priority:high; noalert;)'
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "cast", "expected"),
+    [
+        ("rev", int, -1),
+        ("source_port", int, 80),
+        ("depth", float, 1.5),
+        ("flow", int, None),
+        ("sid", int, 12),
+        ("sid", str, "12"),
+        ("source_port", str, "80"),
+        ("msg", lambda value: value.strip('"'), "A"),
+        ("noalert", int, None),
+    ],
+)
+def test_get_rule_option_casts_the_value(name, cast, expected):
+    rule = suricata_check.utils.rule.Rule(_CAST_RULE)
+
+    value = suricata_check.utils.checker.get_rule_option(rule, name, cast)
+
+    assert value == expected
+    assert type(value) is type(expected)
+
+
+@pytest.mark.parametrize(
+    ("name", "cast"),
+    [("priority", int), ("depth", int), ("msg", float)],
+)
+def test_get_rule_option_raises_when_the_value_cannot_be_cast(name, cast):
+    rule = suricata_check.utils.rule.Rule(_CAST_RULE)
+
+    with pytest.raises(ValueError, match=f"Option {name} has value .* {cast.__name__}"):
+        suricata_check.utils.checker.get_rule_option(rule, name, cast)
 
 
 def __main__():

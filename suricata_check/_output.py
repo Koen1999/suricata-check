@@ -26,21 +26,27 @@ from suricata_check.utils.checker_typing import (
 if TYPE_CHECKING:
     from suricata_check.utils.rule import Rule
 
-GITLAB_SEVERITIES = {
+__all__ = [
+    "summarize_output",
+    "summarize_rule",
+    "write_output",
+]
+
+_GITLAB_SEVERITIES = {
     logging.DEBUG: "info",
     logging.INFO: "info",
     logging.WARNING: "minor",
     logging.ERROR: "major",
     logging.CRITICAL: "critical",
 }
-GITHUB_SEVERITIES = {
+_GITHUB_SEVERITIES = {
     logging.DEBUG: "debug",
     logging.INFO: "notice",
     logging.WARNING: "warning",
     logging.ERROR: "error",
     logging.CRITICAL: "error",
 }
-GITHUB_COMMAND = (
+_GITHUB_COMMAND = (
     "::{level} file={file},line={line},endLine={end_line},title={title}::{message}"
 )
 
@@ -230,7 +236,7 @@ def __write_output_gitlab(output: OutputReport, out: str, rules_file: str) -> No
                 issue_checker = issue.checker
                 issue_hash = str(issue.hash)
                 assert issue.severity is not None
-                issue_severity = GITLAB_SEVERITIES[issue.severity]
+                issue_severity = _GITLAB_SEVERITIES[issue.severity]
 
                 issue_dict: Mapping[
                     str,
@@ -253,7 +259,7 @@ def __write_output_gitlab(output: OutputReport, out: str, rules_file: str) -> No
 
 def __write_output_github(output: OutputReport, rules_file: str) -> None:
     output_lines: dict[str, list[str]] = {
-        k: [] for k in set(GITHUB_SEVERITIES.values())
+        k: [] for k in set(_GITHUB_SEVERITIES.values())
     }
     for rule_report in output.rules:
         line_begin: Optional[int] = rule_report.line_begin
@@ -267,11 +273,11 @@ def __write_output_github(output: OutputReport, rules_file: str) -> None:
             assert issue.checker is not None
             issue_checker = issue.checker
             assert issue.severity is not None
-            issue_severity = GITHUB_SEVERITIES[issue.severity]
+            issue_severity = _GITHUB_SEVERITIES[issue.severity]
             title = f"{issue_checker} - {code}"
 
             output_lines[issue_severity].append(
-                GITHUB_COMMAND.format(
+                _GITHUB_COMMAND.format(
                     level=issue_severity,
                     file=rules_file,
                     line=line_begin,
@@ -295,13 +301,9 @@ def summarize_rule(
 ) -> RULE_SUMMARY_TYPE:
     """Summarizes the issues found in a rule.
 
-    Args:
-    rule: The rule output dictionary to be summarized.
-    checkers: The checkers to be used to check the rule.
-
-    Returns:
-    A dictionary containing a summary of all issues found in the rule.
-
+    :param rule: The rule output dictionary to be summarized
+    :param checkers: The checkers to be used to check the rule
+    :returns: A dictionary containing a summary of all issues found in the rule
     """
     if checkers is None:
         checkers = get_checkers()
@@ -332,13 +334,9 @@ def summarize_output(
 ) -> OutputSummary:
     """Summarizes the issues found in a rules file.
 
-    Args:
-    output: The unsammarized output of the rules file containing all rules and their issues.
-    checkers: The checkers to be used to check the rule.
-
-    Returns:
-    A dictionary containing a summary of all issues found in the rules file.
-
+    :param output: The unsummarized output of the rules file containing all rules and their issues
+    :param checkers: The checkers to be used to check the rule
+    :returns: A dictionary containing a summary of all issues found in the rules file
     """
     if checkers is None:
         checkers = get_checkers()

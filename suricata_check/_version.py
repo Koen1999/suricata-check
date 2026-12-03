@@ -12,9 +12,16 @@ from typing import Optional
 import requests
 from packaging.version import Version
 
-SURICATA_CHECK_DIR = os.path.dirname(__file__)
-UPDATE_CHECK_CACHE_PATH = os.path.expanduser("~/.suricata_check_version_check.json")
-UPDATE_CHECK_FREQUENCY = 1
+__all__ = [
+    "__version__",
+    "check_for_update",
+    "get_dependency_versions",
+    "get_version",
+]
+
+_SURICATA_CHECK_DIR = os.path.dirname(__file__)
+_UPDATE_CHECK_CACHE_PATH = os.path.expanduser("~/.suricata_check_version_check.json")
+_UPDATE_CHECK_FREQUENCY = 1
 
 _logger = logging.getLogger(__name__)
 
@@ -30,14 +37,14 @@ def __get_git_revision_short_hash() -> str:
 def get_version() -> str:
     v = "unknown"
 
-    git_dir = os.path.join(SURICATA_CHECK_DIR, "..", ".git")
+    git_dir = os.path.join(_SURICATA_CHECK_DIR, "..", ".git")
     if os.path.exists(git_dir):
         try:
             import setuptools_git_versioning  # noqa: RUF100, PLC0415
 
             v = str(
                 setuptools_git_versioning.get_version(
-                    root=os.path.join(SURICATA_CHECK_DIR, ".."),
+                    root=os.path.join(_SURICATA_CHECK_DIR, ".."),
                 ),
             )
             _logger.debug(
@@ -112,7 +119,7 @@ def __get_importlib_requirements() -> Optional[list[str]]:
 
 
 def __get_pyproject_requirements() -> Optional[list[str]]:
-    pyproject_path = os.path.join(SURICATA_CHECK_DIR, "..", "pyproject.toml")
+    pyproject_path = os.path.join(_SURICATA_CHECK_DIR, "..", "pyproject.toml")
     if not os.path.exists(pyproject_path):
         return None
     if sys.version_info < (3, 11):
@@ -176,15 +183,15 @@ def __get_latest_version() -> Optional[str]:
 
 @lru_cache(maxsize=1)
 def __get_saved_check_update() -> Optional[dict]:
-    if not os.path.exists(UPDATE_CHECK_CACHE_PATH):
+    if not os.path.exists(_UPDATE_CHECK_CACHE_PATH):
         return None
 
     try:
-        with open(UPDATE_CHECK_CACHE_PATH) as f:
+        with open(_UPDATE_CHECK_CACHE_PATH) as f:
             data = json.load(f)
     except OSError:
         _logger.warning("Failed to read last date version was checked from cache file.")
-        os.remove(UPDATE_CHECK_CACHE_PATH)
+        os.remove(_UPDATE_CHECK_CACHE_PATH)
         return None
     except json.JSONDecodeError:
         _logger.warning(
@@ -196,7 +203,7 @@ def __get_saved_check_update() -> Optional[dict]:
         _logger.warning(
             "Cache file documenting the last date version was checked is malformed.",
         )
-        os.remove(UPDATE_CHECK_CACHE_PATH)
+        os.remove(_UPDATE_CHECK_CACHE_PATH)
         return None
 
     return data
@@ -213,7 +220,7 @@ def __should_check_update() -> bool:
         _logger.warning("Skipping update check because local changes are detected.")
         return False
 
-    if not os.path.exists(UPDATE_CHECK_CACHE_PATH):
+    if not os.path.exists(_UPDATE_CHECK_CACHE_PATH):
         return True
 
     data = __get_saved_check_update()
@@ -224,7 +231,7 @@ def __should_check_update() -> bool:
         last_checked = datetime.datetime.fromisoformat(data["last_checked"])
         if (
             datetime.datetime.now(tz=datetime.timezone.utc) - last_checked
-        ).days < UPDATE_CHECK_FREQUENCY:
+        ).days < _UPDATE_CHECK_FREQUENCY:
             return False
     except KeyError:
         _logger.warning(
@@ -236,7 +243,7 @@ def __should_check_update() -> bool:
 
 def __save_check_update(pypi_json: dict, response_headers: dict) -> None:
     try:
-        with open(UPDATE_CHECK_CACHE_PATH, "w") as f:
+        with open(_UPDATE_CHECK_CACHE_PATH, "w") as f:
             json.dump(
                 {
                     "last_checked": datetime.datetime.now(

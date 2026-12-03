@@ -11,17 +11,21 @@ from suricata_check.checkers.interface import CheckerInterface
 from suricata_check.checkers.interface._dummy import DummyChecker
 from suricata_check.utils.regex_provider import get_regex_provider
 
+__all__ = [
+    "get_checkers",
+]
+
 _regex_provider = get_regex_provider()
 
 _logger = logging.getLogger(__name__)
 
 # Global variable to check if extensions have already been imported in case get_checkers() is called multiple times.
-suricata_check_extensions_imported = False
+__suricata_check_extensions_imported = False
 
 
 def _import_extensions() -> None:
-    global suricata_check_extensions_imported  # noqa: PLW0603
-    if suricata_check_extensions_imported is True:
+    global __suricata_check_extensions_imported  # noqa: PLW0603
+    if __suricata_check_extensions_imported is True:
         return
 
     for module in pkgutil.iter_modules():
@@ -38,7 +42,7 @@ def _import_extensions() -> None:
                     "Detected potential suricata-check extension %s but failed to import it.",
                     module.name.replace("_", "-"),
                 )
-    suricata_check_extensions_imported = True
+    __suricata_check_extensions_imported = True
 
 
 @lru_cache(maxsize=1)
@@ -49,9 +53,7 @@ def get_checkers(
 ) -> Sequence[CheckerInterface]:
     """Auto discovers all available checkers that implement the CheckerInterface.
 
-    Returns:
-    A list of available checkers that implement the CheckerInterface.
-
+    :returns: A list of available checkers that implement the CheckerInterface
     """
     # Check for extensions and try to import them
     _import_extensions()
@@ -122,10 +124,12 @@ def __get_checker_enabled(
             relevant_codes.update(
                 set(
                     filter(
-                        lambda code: _regex_provider.compile("^" + regex + "$").match(
-                            code,
-                        )
-                        is not None,
+                        lambda code: (
+                            _regex_provider.compile("^" + regex + "$").match(
+                                code,
+                            )
+                            is not None
+                        ),
                         checker.codes.keys(),
                     ),
                 ),

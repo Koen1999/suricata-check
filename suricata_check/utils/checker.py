@@ -1,9 +1,8 @@
 """The `suricata_check.utils.checker` module contains several utilities for developing rule checkers."""
 
 import logging
-from collections.abc import Iterable, Sequence
-from functools import lru_cache
-from typing import Optional, Union
+from collections.abc import Callable, Iterable, Sequence
+from typing import Optional, TypeVar, Union, overload
 
 from suricata_check.utils.regex import (
     ALL_DETECTION_KEYWORDS,
@@ -14,10 +13,40 @@ from suricata_check.utils.regex import (
     get_variable_groups,
 )
 from suricata_check.utils.regex_provider import Pattern, get_regex_provider
-from suricata_check.utils.rule import Rule
+from suricata_check.utils.rule import NestedRuleOption, Rule
+from suricata_check.utils.rule._constants import HEADER_FIELDS
 
-_LRU_CACHE_SIZE = 10
-
+__all__ = [
+    "are_rule_options_always_put_before",
+    "are_rule_options_equal_to_regex",
+    "are_rule_options_put_before",
+    "check_rule_option_recognition",
+    "count_rule_options",
+    "get_all_variable_groups",
+    "get_rule_keyword_sequences",
+    "get_rule_option",
+    "get_rule_option_position",
+    "get_rule_option_positions",
+    "get_rule_options",
+    "get_rule_options_positions",
+    "get_rule_sticky_buffer_naming",
+    "get_rule_suboption",
+    "get_rule_suboptions",
+    "is_rule_option_always_equal_to_regex",
+    "is_rule_option_always_put_before",
+    "is_rule_option_equal_to",
+    "is_rule_option_equal_to_regex",
+    "is_rule_option_first",
+    "is_rule_option_last",
+    "is_rule_option_one_of",
+    "is_rule_option_put_before",
+    "is_rule_option_set",
+    "is_rule_suboption_always_equal_to_regex",
+    "is_rule_suboption_equal_to",
+    "is_rule_suboption_equal_to_regex",
+    "is_rule_suboption_set",
+    "select_rule_options_by_regex",
+]
 
 _logger = logging.getLogger(__name__)
 
@@ -39,8 +68,7 @@ def check_rule_option_recognition(rule: Rule) -> None:
                 rule.raw,
             )
 
-    for option in rule.metadata:
-        name = _regex_provider.split(r"\s+", option)[0]
+    for name, _ in get_rule_suboptions(rule, "metadata"):
         if name not in ALL_METADATA_KEYWORDS:
             _logger.warning(
                 "Metadata option %s with value %s from rule %s is not recognized.",
@@ -53,113 +81,56 @@ def check_rule_option_recognition(rule: Rule) -> None:
 def is_rule_option_set(rule: Rule, name: str) -> bool:
     """Checks whether a rule has a certain option set.
 
-    Args:
-        rule (suricata_check.utils.rule.Rule): rule to be inspected
-        name (str): name of the option
-
-    Returns:
-        bool: True iff the option is set atleast once
-
+    :param rule: Rule to be inspected
+    :param name: Name of the option
+    :returns: True iff the option is set atleast once
     """
-    return __is_rule_option_set(rule, name)
-
-
-@lru_cache(maxsize=_LRU_CACHE_SIZE)
-def __is_rule_option_set(rule: Rule, name: str) -> bool:
-    if name not in (
-        "action",
-        "proto",
-        "source_addr",
-        "source_port",
-        "direction",
-        "dest_addr",
-        "dest_port",
-    ):
-        if name not in ALL_KEYWORDS:
-            _logger.warning("Requested a non-recognized keyword: %s", name)
-
-        for option in rule.options:
-            if option.name == name:
-                return True
-
-        return False
-
-    if not hasattr(rule, name):
-        return False
-
-    if getattr(rule, name) is None:
-        return False
-
-    if getattr(rule, name) == "":
-        return False
-
-    return True
+    return count_rule_options(rule, name) > 0
 
 
 def get_rule_suboptions(
     rule: Rule,
     name: str,
-    warn: bool = True,
 ) -> Sequence[tuple[str, Optional[str]]]:
-    """Returns a list of suboptions set in a rule."""
-    values = get_rule_options(rule, name)
-    valid_suboptions: list[tuple[str, Optional[str]]] = []
-    for value in values:
-        if value is None:
-            continue
-        values = value.split(",")
-        suboptions: list[Optional[tuple[str, Optional[str]]]] = [
-            __split_suboption(suboption, warn=warn) for suboption in values
-        ]
-        # Filter out suboptions that could not be parsed
-        valid_suboptions += [
-            suboption for suboption in suboptions if suboption is not None
-        ]
+    """Returns a list of `(key, value)` suboptions set in a rule.
 
-    return valid_suboptions
+    The comma-separated entries of every option with the given name are split on
+    their first whitespace, e.g. `track by_src` gives `("track", "by_src")` and
+    `to_server` gives `("to_server", None)`. Commas within double quotes do not
+    separate entries.
 
+    :param rule: Rule to be inspected
+    :param name: Name of the option
+    """
+    if name not in ALL_KEYWORDS:
+        _logger.warning("Requested a non-recognized keyword: %s", name)
 
-def __split_suboption(
-    suboption: str,
-    warn: bool,
-) -> Optional[tuple[str, Optional[str]]]:
-    suboption = suboption.strip()
+    suboptions: list[tuple[str, Optional[str]]] = []
+    for option in rule.get_options(name):
+        # Specialized options already hold their parsed entries; any other option
+        # is viewed as a nested option so that all options split equally.
+        view = (
+            option
+            if isinstance(option, NestedRuleOption)
+            else NestedRuleOption(option.raw)
+        )
+        suboptions.extend(view.nested_pairs)
 
-    splitted = suboption.split(" ")
-    splitted = [s.strip() for s in splitted]
-
-    if len(splitted) == 1:
-        return (splitted[0], None)
-    if len(splitted) == 2:  # noqa: PLR2004
-        return tuple(splitted)  # type: ignore reportReturnType
-
-    if warn:
-        _logger.warning("Failed to split suboption: %s", suboption)
-
-    return None
+    return suboptions
 
 
 def is_rule_suboption_set(rule: Rule, name: str, sub_name: str) -> bool:
     """Checks if a suboption within an option is set."""
-    suboptions = get_rule_suboptions(rule, name)
-    _logger.debug(suboptions)
-
-    if sub_name in [suboption[0] for suboption in suboptions]:
-        return True
-
-    return False
+    return any(key == sub_name for key, _ in get_rule_suboptions(rule, name))
 
 
 def get_rule_suboption(rule: Rule, name: str, sub_name: str) -> Optional[str]:
-    """Returns a suboption within an option is set."""
-    suboptions = get_rule_suboptions(rule, name)
+    """Returns the value of the first suboption within an option with a certain name."""
+    for key, value in get_rule_suboptions(rule, name):
+        if key == sub_name:
+            return value
 
-    for suboption in suboptions:
-        if sub_name == suboption[0]:
-            return suboption[1]
-
-    msg = f"Option {name} not found in rule."
-    _logger.debug(msg)
+    _logger.debug("Suboption %s of option %s not found in rule.", sub_name, name)
     return None
 
 
@@ -169,84 +140,78 @@ def count_rule_options(
 ) -> int:
     """Counts how often an option is set in a rule.
 
-    Args:
-        rule (suricata_check.utils.rule.Rule): rule to be inspected
-        name (Union[str, Iterable[str]]): name or names of the option
-
-    Returns:
-        int: The number of times an option is set
-
+    :param rule: Rule to be inspected
+    :param name: Name or names of the option
+    :returns: The number of times an option is set
     """
     if not isinstance(name, str):
-        name = tuple(sorted(name))
-    return __count_rule_options(rule, name)
+        return sum(count_rule_options(rule, single_name) for single_name in name)
+
+    if name in HEADER_FIELDS:
+        return 1
+
+    if name not in ALL_KEYWORDS:
+        _logger.warning("Requested a non-recognized keyword: %s", name)
+
+    return len(rule.get_options(name))
 
 
-@lru_cache(maxsize=_LRU_CACHE_SIZE)
-def __count_rule_options(
+_T = TypeVar("_T")
+
+
+@overload
+def get_rule_option(
     rule: Rule,
-    name: Union[str, Iterable[str]],
-) -> int:
-    count = 0
-
-    if not isinstance(name, str):
-        for single_name in name:
-            count += count_rule_options(rule, single_name)
-        return count
-
-    if name not in (
-        "action",
-        "proto",
-        "source_addr",
-        "source_port",
-        "direction",
-        "dest_addr",
-        "dest_port",
-    ):
-        if name not in ALL_KEYWORDS:
-            _logger.warning("Requested a non-recognized keyword: %s", name)
-
-        for option in rule.options:
-            if option.name == name:
-                count += 1
-
-    if count == 0 and is_rule_option_set(rule, name):
-        count = 1
-
-    return count
+    name: str,
+) -> Optional[str]: ...
 
 
-def get_rule_option(rule: Rule, name: str) -> Optional[str]:
+@overload
+def get_rule_option(
+    rule: Rule,
+    name: str,
+    cast: Callable[[str], _T],
+) -> Optional[_T]: ...
+
+
+def get_rule_option(
+    rule: Rule,
+    name: str,
+    cast: Callable[[str], object] = str,
+) -> Optional[object]:
     """Retrieves one option of a rule with a certain name.
 
-    If an option is set multiple times, it returns only one indeterminately.
+    If an option is set multiple times, it logs a warning and returns the value
+    of the first one. Use `get_rule_options` to retrieve all values.
 
-    Args:
-        rule (suricata_check.utils.rule.Rule): rule to be inspected
-        name (str): name of the option
-
-    Returns:
-        Optional[str]: The value of the option or None if it was not set.
-
+    :param rule: Rule to be inspected
+    :param name: Name of the option
+    :param cast: How to convert the value of the option
+    :returns: The converted value, or None if the option is not set or has no value
+    :raises ValueError: When `cast` cannot convert the value
     """
-    return __get_rule_option(rule, name)
+    values = get_rule_options(rule, name)
 
-
-@lru_cache(maxsize=_LRU_CACHE_SIZE)
-def __get_rule_option(rule: Rule, name: str) -> Optional[str]:
-    options = get_rule_options(rule, name)
-
-    if len(options) == 0:
-        msg = f"Option {name} not found in rule."
-        _logger.debug(msg)
+    if len(values) == 0:
+        _logger.debug("Option %s not found in rule.", name)
         return None
 
-    if len(options) == 0:
-        msg = f"Cannot unambiguously determine the value of {name} because it is set multiple times."
-        _logger.warning(msg)
-        return None
+    if len(values) > 1:
+        _logger.warning(
+            "Option %s is set multiple times in rule; using the first value: %s",
+            name,
+            values[0],
+        )
 
-    return options[0]
+    value = values[0]
+    if value is None:
+        return None
+    try:
+        return cast(value)
+    except (TypeError, ValueError) as e:
+        cast_name = getattr(cast, "__name__", repr(cast))
+        msg = f"Option {name} has value {value!r}, which cannot be converted to {cast_name}"
+        raise ValueError(msg) from e
 
 
 def get_rule_options(
@@ -255,53 +220,25 @@ def get_rule_options(
 ) -> Sequence[Optional[str]]:
     """Retrieves all options of a rule with a certain name.
 
-    Args:
-        rule (suricata_check.utils.rule.Rule): rule to be inspected
-        name (Union[str, Iterable[str]]): name or names of the option
-
-    Returns:
-        Sequence[str]: The values of the option.
-
+    :param rule: Rule to be inspected
+    :param name: Name or names of the option
+    :returns: The values of the options, per name in sorted order
     """
-    if not isinstance(name, str):
-        name = tuple(sorted(name))
-    return __get_rule_options(rule, name)
+    names = (name,) if isinstance(name, str) else sorted(name)
+    values: list[Optional[str]] = []
 
+    for single_name in names:
+        if single_name in HEADER_FIELDS:
+            values.append(getattr(rule, single_name))
+            continue
 
-@lru_cache(maxsize=_LRU_CACHE_SIZE)
-def __get_rule_options(
-    rule: Rule,
-    name: Union[str, Iterable[str]],
-    warn_not_found: bool = True,
-) -> Sequence[str]:
-    values = []
+        if single_name not in ALL_KEYWORDS:
+            _logger.warning("Requested a non-recognized keyword: %s", single_name)
 
-    if not isinstance(name, str):
-        for single_name in name:
-            values.extend(__get_rule_options(rule, single_name, warn_not_found=False))
-        return values
+        values.extend(option.value for option in rule.get_options(single_name))
 
-    if name not in (
-        "action",
-        "proto",
-        "source_addr",
-        "source_port",
-        "direction",
-        "dest_addr",
-        "dest_port",
-    ):
-        if name not in ALL_KEYWORDS:
-            _logger.warning("Requested a non-recognized keyword: %s", name)
-
-        for option in rule.options:
-            if option.name == name:
-                values.append(option.value)
-    elif hasattr(rule, name):
-        values.append(getattr(rule, name))
-
-    if warn_not_found and len(values) == 0:
-        msg = f"Option {name} not found in rule {rule}."
-        _logger.debug(msg)
+    if isinstance(name, str) and len(values) == 0:
+        _logger.debug("Option %s not found in rule %s.", name, rule)
 
     return values
 
@@ -311,25 +248,12 @@ def is_rule_option_equal_to(rule: Rule, name: str, value: str) -> bool:
 
     If the option is set multiple times, it will return True if atleast one option matches the value.
 
-    Args:
-        rule (suricata_check.utils.rule.Rule): rule to be inspected
-        name (str): name of the option
-        value (str): value to check for
-
-    Returns:
-        bool: True iff the rule has the option set to the value atleast once
-
+    :param rule: Rule to be inspected
+    :param name: Name of the option
+    :param value: Value to check for
+    :returns: True iff the rule has the option set to the value atleast once
     """
-    if not is_rule_option_set(rule, name):
-        return False
-
-    values = get_rule_options(rule, name)
-
-    for val in values:
-        if val == value:
-            return True
-
-    return False
+    return value in get_rule_options(rule, name)
 
 
 def is_rule_suboption_equal_to(
@@ -342,26 +266,13 @@ def is_rule_suboption_equal_to(
 
     If the suboption is set multiple times, it will return True if atleast one option matches the value.
 
-    Args:
-        rule (suricata_check.utils.rule.Rule): rule to be inspected
-        name (str): name of the option
-        sub_name (str): name of the suboption
-        value (str): value to check for
-
-    Returns:
-        bool: True iff the rule has the option set to the value atleast once
-
+    :param rule: Rule to be inspected
+    :param name: Name of the option
+    :param sub_name: Name of the suboption
+    :param value: Value to check for
+    :returns: True iff the rule has the option set to the value atleast once
     """
-    if not is_rule_suboption_set(rule, name, sub_name):
-        return False
-
-    values = get_rule_suboptions(rule, name)
-
-    for key, val in values:
-        if key == sub_name and val == value:
-            return True
-
-    return False
+    return (sub_name, value) in get_rule_suboptions(rule, name)
 
 
 def is_rule_option_equal_to_regex(
@@ -373,27 +284,15 @@ def is_rule_option_equal_to_regex(
 
     If the option is set multiple times, it will return True if atleast one option matches the regex.
 
-    Args:
-        rule (suricata_check.utils.rule.Rule): rule to be inspected
-        name (str): name of the option
-        regex (Union[re.Pattern, regex.Pattern]): regex to check for
-
-    Returns:
-        bool: True iff the rule has atleast one option matching the regex
-
+    :param rule: Rule to be inspected
+    :param name: Name of the option
+    :param regex: Regex to check for
+    :returns: True iff the rule has atleast one option matching the regex
     """
-    if not is_rule_option_set(rule, name):
-        return False
-
-    values = get_rule_options(rule, name)
-
-    for value in values:
-        if value is None:
-            continue
-        if regex.match(value) is not None:
-            return True
-
-    return False
+    return any(
+        value is not None and regex.match(value) is not None
+        for value in get_rule_options(rule, name)
+    )
 
 
 def is_rule_suboption_equal_to_regex(
@@ -406,26 +305,17 @@ def is_rule_suboption_equal_to_regex(
 
     If the option is set multiple times, it will return True if atleast one option matches the regex.
 
-    Args:
-        rule (suricata_check.utils.rule.Rule): rule to be inspected
-        name (str): name of the option
-        sub_name (str): name of the suboption
-        regex (Union[re.Pattern, regex.Pattern]): regex to check for
-
-    Returns:
-        bool: True iff the rule has atleast one option matching the regex
-
+    :param rule: Rule to be inspected
+    :param name: Name of the option
+    :param sub_name: Name of the suboption
+    :param regex: Regex to check for
+    :returns: True iff the rule has atleast one option matching the regex
     """
-    if not is_rule_suboption_set(rule, name, sub_name):
-        return False
-
-    values = get_rule_suboptions(rule, name)
-
-    for key, value in values:
-        if key == sub_name and regex.match(value) is not None:
-            return True
-
-    return False
+    # A suboption without a value (e.g. `to_server`) matches no regex.
+    return any(
+        key == sub_name and value is not None and regex.match(value) is not None
+        for key, value in get_rule_suboptions(rule, name)
+    )
 
 
 def is_rule_option_always_equal_to_regex(
@@ -438,27 +328,17 @@ def is_rule_option_always_equal_to_regex(
     If the option is set multiple times, it will return True if all options match the regex.
     Returns none if the rule option is not set.
 
-    Args:
-        rule (suricata_check.utils.rule.Rule): rule to be inspected
-        name (str): name of the option
-        regex (Union[re.Pattern, regex.Pattern]): regex to check for
-
-    Returns:
-        bool: True iff the rule has all options matching the regex
-
+    :param rule: Rule to be inspected
+    :param name: Name of the option
+    :param regex: Regex to check for
+    :returns: True iff the rule has all options matching the regex
     """
-    if not is_rule_option_set(rule, name):
-        return None
-
     values = get_rule_options(rule, name)
 
-    for value in values:
-        if value is None:
-            return False
-        if regex.match(value) is None:
-            return False
+    if len(values) == 0:
+        return None
 
-    return True
+    return all(value is not None and regex.match(value) is not None for value in values)
 
 
 def is_rule_suboption_always_equal_to_regex(
@@ -472,26 +352,20 @@ def is_rule_suboption_always_equal_to_regex(
     If the option is set multiple times, it will return True if all options match the regex.
     Returns none if the rule option is not set.
 
-    Args:
-        rule (suricata_check.utils.rule.Rule): rule to be inspected
-        name (str): name of the option
-        sub_name (str): name of the suboption
-        regex (Union[re.Pattern, regex.Pattern]): regex to check for
-
-    Returns:
-        bool: True iff the rule has all options matching the regex
-
+    :param rule: Rule to be inspected
+    :param name: Name of the option
+    :param sub_name: Name of the suboption
+    :param regex: Regex to check for
+    :returns: True iff the rule has all options matching the regex
     """
-    if not is_rule_suboption_set(rule, name, sub_name):
+    values = [
+        value for key, value in get_rule_suboptions(rule, name) if key == sub_name
+    ]
+
+    if len(values) == 0:
         return None
 
-    values = get_rule_suboptions(rule, name)
-
-    for key, value in values:
-        if key == sub_name and regex.match(value) is None:
-            return False
-
-    return True
+    return all(value is not None and regex.match(value) is not None for value in values)
 
 
 def are_rule_options_equal_to_regex(
@@ -503,20 +377,12 @@ def are_rule_options_equal_to_regex(
 
     If multiple options are set, it will return True if atleast one option matches the regex.
 
-    Args:
-        rule (suricata_check.utils.rule.Rule): rule to be inspected
-        names (Iterable[str]): names of the options
-        regex (Union[re.Pattern, regex.Pattern]): regex to check for
-
-    Returns:
-        bool: True iff the rule has atleast one option matching the regex
-
+    :param rule: Rule to be inspected
+    :param names: Names of the options
+    :param regex: Regex to check for
+    :returns: True iff the rule has atleast one option matching the regex
     """
-    for name in names:
-        if is_rule_option_equal_to_regex(rule, name, regex):
-            return True
-
-    return False
+    return any(is_rule_option_equal_to_regex(rule, name, regex) for name in names)
 
 
 def is_rule_option_one_of(
@@ -528,66 +394,32 @@ def is_rule_option_one_of(
 
     If the option is set multiple times, it will return True if atleast one option matches a value.
 
-    Args:
-        rule (suricata_check.utils.rule.Rule): rule to be inspected
-        name (str): name of the option
-        possible_values (Iterable[str]): values to check for
-
-    Returns:
-        bool: True iff the rule has the option set to one of the values atleast once
-
+    :param rule: Rule to be inspected
+    :param name: Name of the option
+    :param possible_values: Values to check for
+    :returns: True iff the rule has the option set to one of the values atleast once
     """
-    if not is_rule_option_set(rule, name):
-        return False
-
-    values = get_rule_options(rule, name)
-
-    for value in values:
-        if value is None:
-            continue
-        if value in possible_values:
-            return True
-
-    return False
+    return any(value in possible_values for value in get_rule_options(rule, name))
 
 
 def get_rule_sticky_buffer_naming(
     rule: Rule,
 ) -> list[tuple[str, str]]:
     """Returns a list of tuples containing the name of a sticky buffer, and the modifier alternative."""
-    sticky_buffer_naming = []
-    for option in rule.options:
-        if option.name in STICKY_BUFFER_NAMING:
-            sticky_buffer_naming.append(
-                (option.name, STICKY_BUFFER_NAMING[option.name]),
-            )
-
-    return sticky_buffer_naming
+    return [
+        (option.name, STICKY_BUFFER_NAMING[option.name])
+        for option in rule.options
+        if option.name in STICKY_BUFFER_NAMING
+    ]
 
 
 def get_all_variable_groups(
     rule: Rule,
 ) -> list[str]:
     """Returns a list of variable groups such as $HTTP_SERVERS in a rule."""
-    return __get_all_variable_groups(rule)
-
-
-@lru_cache(maxsize=_LRU_CACHE_SIZE)
-def __get_all_variable_groups(
-    rule: Rule,
-) -> list[str]:
     variable_groups = []
-    for name in (
-        "source_addr",
-        "source_port",
-        "direction",
-        "dest_addr",
-        "dest_port",
-    ):
-        if is_rule_option_set(rule, name):
-            value = get_rule_option(rule, name)
-            assert value is not None
-            variable_groups += get_variable_groups(value)
+    for name in HEADER_FIELDS[2:]:
+        variable_groups += get_variable_groups(getattr(rule, name))
 
     return variable_groups
 
@@ -601,31 +433,18 @@ def get_rule_option_positions(
 
     Optionally takes a sequence of options to use instead of `rule['options']`.
     """
-    return __get_rule_option_positions(rule, name, sequence=sequence)
-
-
-@lru_cache(maxsize=_LRU_CACHE_SIZE)
-def __get_rule_option_positions(
-    rule: Rule,
-    name: str,
-    sequence: Optional[tuple[str, ...]] = None,
-) -> Sequence[int]:
-    provided_sequence = True
+    provided_sequence = sequence is not None
     if sequence is None:
         sequence = tuple(option.name for option in rule.options)
-        provided_sequence = False
 
-    positions = []
-    for i, option in enumerate(sequence):
-        if option == name:
-            positions.append(i)
+    positions = tuple(i for i, option in enumerate(sequence) if option == name)
 
     if not provided_sequence and len(positions) == 0 and is_rule_option_set(rule, name):
         msg = f"Cannot determine position of {name} option since it is not part of the sequence of detection keywords."
         _logger.critical(msg)
         raise ValueError(msg)
 
-    return tuple(sorted(positions))
+    return positions
 
 
 def get_rule_option_position(rule: Rule, name: str) -> Optional[int]:
@@ -633,11 +452,6 @@ def get_rule_option_position(rule: Rule, name: str) -> Optional[int]:
 
     Return None if the option is not set or set multiple times.
     """
-    return __get_rule_option_position(rule, name)
-
-
-@lru_cache(maxsize=_LRU_CACHE_SIZE)
-def __get_rule_option_position(rule: Rule, name: str) -> Optional[int]:
     positions = get_rule_option_positions(rule, name)
 
     if len(positions) == 0:
@@ -657,7 +471,7 @@ def __get_rule_option_position(rule: Rule, name: str) -> Optional[int]:
     return None
 
 
-def is_rule_option_first(rule: Rule, name: str) -> Optional[int]:
+def is_rule_option_first(rule: Rule, name: str) -> Optional[bool]:
     """Checks if a rule option is positioned at the beginning of the body."""
     position = get_rule_option_position(rule, name)
 
@@ -665,10 +479,7 @@ def is_rule_option_first(rule: Rule, name: str) -> Optional[int]:
         _logger.debug("Cannot unambiguously determine if option %s first.", name)
         return None
 
-    if position == 0:
-        return True
-
-    return False
+    return position == 0
 
 
 def is_rule_option_last(rule: Rule, name: str) -> Optional[bool]:
@@ -679,10 +490,7 @@ def is_rule_option_last(rule: Rule, name: str) -> Optional[bool]:
         _logger.debug("Cannot unambiguously determine if option %s last.", name)
         return None
 
-    if position == len(rule.options) - 1:
-        return True
-
-    return False
+    return position == len(rule.options) - 1
 
 
 def get_rule_options_positions(
@@ -691,25 +499,49 @@ def get_rule_options_positions(
     sequence: Optional[Iterable[str]] = None,
 ) -> Iterable[int]:
     """Finds the positions of several options in the rule body."""
-    return __get_rule_options_positions(
-        rule,
-        tuple(sorted(names)),
-        sequence=tuple(sequence) if sequence else None,
+    sequence = tuple(sequence) if sequence else None
+
+    return tuple(
+        sorted(
+            position
+            for name in names
+            for position in get_rule_option_positions(rule, name, sequence=sequence)
+        ),
     )
 
 
-@lru_cache(maxsize=_LRU_CACHE_SIZE)
-def __get_rule_options_positions(
+def _get_position_pairs(
     rule: Rule,
-    names: Iterable[str],
-    sequence: Optional[tuple[str, ...]] = None,
-) -> Iterable[int]:
-    positions = []
+    name: str,
+    other_names: Union[Sequence[str], set[str]],
+    sequence: Optional[Iterable[str]],
+) -> Optional[list[tuple[int, int]]]:
+    """Returns all pairs of positions of an option and other options.
 
-    for name in names:
-        positions.extend(get_rule_option_positions(rule, name, sequence=sequence))
+    Returns None if there are no other options.
+    """
+    sequence = tuple(sequence) if sequence else None
 
-    return tuple(sorted(positions))
+    if len(other_names) == 0:
+        _logger.debug(
+            "Cannot unambiguously determine if option %s is put before empty Iterable of other options.",
+            name,
+        )
+        return None
+
+    positions = get_rule_option_positions(rule, name, sequence=sequence)
+
+    if name in other_names:
+        _logger.debug("Excluding name %s from other_names because of overlap.", name)
+        other_names = set(other_names).difference({name})
+
+    other_positions = get_rule_options_positions(rule, other_names, sequence=sequence)
+
+    return [
+        (position, other_position)
+        for other_position in other_positions
+        for position in positions
+    ]
 
 
 def is_rule_option_put_before(
@@ -719,41 +551,11 @@ def is_rule_option_put_before(
     sequence: Optional[Iterable[str]] = None,
 ) -> Optional[bool]:
     """Checks whether a rule option is placed before one or more other options."""
-    return __is_rule_option_put_before(
-        rule,
-        name,
-        tuple(sorted(other_names)),
-        sequence=tuple(sequence) if sequence else None,
-    )
-
-
-@lru_cache(maxsize=_LRU_CACHE_SIZE)
-def __is_rule_option_put_before(
-    rule: Rule,
-    name: str,
-    other_names: Union[Sequence[str], set[str]],
-    sequence: Optional[tuple[str, ...]] = None,
-) -> Optional[bool]:
-    if len(other_names) == 0:
-        _logger.debug(
-            "Cannot unambiguously determine if option %s is put before empty Iterable of other options.",
-            name,
-        )
+    pairs = _get_position_pairs(rule, name, other_names, sequence)
+    if pairs is None:
         return None
 
-    positions = get_rule_option_positions(rule, name, sequence=sequence)
-
-    if name in other_names:
-        _logger.debug("Excluding name %s from other_names because of overlap.", name)
-        other_names = set(other_names).difference({name})
-
-    other_positions = get_rule_options_positions(rule, other_names, sequence=sequence)
-
-    for other_position in other_positions:
-        for position in positions:
-            if position < other_position:
-                return True
-    return False
+    return any(position < other_position for position, other_position in pairs)
 
 
 def is_rule_option_always_put_before(
@@ -762,42 +564,12 @@ def is_rule_option_always_put_before(
     other_names: Union[Sequence[str], set[str]],
     sequence: Optional[Iterable[str]] = None,
 ) -> Optional[bool]:
-    """Checks whether a rule option is placed before one or more other options."""
-    return __is_rule_option_always_put_before(
-        rule,
-        name,
-        tuple(sorted(other_names)),
-        sequence=tuple(sequence) if sequence else None,
-    )
-
-
-@lru_cache(maxsize=_LRU_CACHE_SIZE)
-def __is_rule_option_always_put_before(
-    rule: Rule,
-    name: str,
-    other_names: Union[Sequence[str], set[str]],
-    sequence: Optional[tuple[str, ...]] = None,
-) -> Optional[bool]:
-    if len(other_names) == 0:
-        _logger.debug(
-            "Cannot unambiguously determine if option %s is put before empty Iterable of other options.",
-            name,
-        )
+    """Checks whether a rule option is placed before all other options."""
+    pairs = _get_position_pairs(rule, name, other_names, sequence)
+    if pairs is None:
         return None
 
-    positions = get_rule_option_positions(rule, name, sequence=sequence)
-
-    if name in other_names:
-        _logger.debug("Excluding name %s from other_names because of overlap.", name)
-        other_names = set(other_names).difference({name})
-
-    other_positions = get_rule_options_positions(rule, other_names, sequence=sequence)
-
-    for other_position in other_positions:
-        for position in positions:
-            if position >= other_position:
-                return False
-    return True
+    return all(position < other_position for position, other_position in pairs)
 
 
 def are_rule_options_put_before(
@@ -809,21 +581,15 @@ def are_rule_options_put_before(
     """Checks whether rule options are placed before one or more other options."""
     if len(other_names) == 0:
         _logger.debug(
-            "Cannot unambiguously determine if an empty Iterable of options are put before other options %s.",
-            other_names,
-        )
-        return None
-    if len(other_names) == 0:
-        _logger.debug(
             "Cannot unambiguously determine if options %s are put before empty Iterable of other options.",
             names,
         )
         return None
 
-    for name in names:
-        if is_rule_option_put_before(rule, name, other_names, sequence=sequence):
-            return True
-    return False
+    return any(
+        is_rule_option_put_before(rule, name, other_names, sequence=sequence)
+        for name in names
+    )
 
 
 def are_rule_options_always_put_before(
@@ -835,41 +601,22 @@ def are_rule_options_always_put_before(
     """Checks whether rule options are placed before one or more other options."""
     if len(other_names) == 0:
         _logger.debug(
-            "Cannot unambiguously determine if an empty Iterable of options are put before other options %s.",
-            other_names,
-        )
-        return None
-    if len(other_names) == 0:
-        _logger.debug(
             "Cannot unambiguously determine if options %s are put before empty Iterable of other options.",
             names,
         )
         return None
 
-    for name in names:
-        if not is_rule_option_put_before(rule, name, other_names, sequence=sequence):
-            return False
-    return True
+    return all(
+        is_rule_option_put_before(rule, name, other_names, sequence=sequence)
+        for name in names
+    )
 
 
 def select_rule_options_by_regex(rule: Rule, regex: Pattern) -> Iterable[str]:
     """Selects rule options present in rule matching a regular expression."""
-    return __select_rule_options_by_regex(rule, regex)
-
-
-@lru_cache(maxsize=_LRU_CACHE_SIZE)
-def __select_rule_options_by_regex(
-    rule: Rule,
-    regex: Pattern,
-) -> Iterable[str]:
-    options = []
-
-    for option in rule.options:
-        name = option.name
-        if regex.match(name):
-            options.append(name)
-
-    return tuple(sorted(options))
+    return tuple(
+        sorted(option.name for option in rule.options if regex.match(option.name)),
+    )
 
 
 def get_rule_keyword_sequences(

@@ -14,13 +14,17 @@ from suricata_check.utils.checker import (
     is_rule_option_one_of,
     is_rule_option_set,
 )
-from suricata_check.utils.checker_typing import ISSUES_TYPE, Issue
+from suricata_check.utils.checker_typing import ISSUES_TYPE
 from suricata_check.utils.regex import (
     ALL_VARIABLES,
     CLASSTYPES,
 )
 from suricata_check.utils.regex_provider import get_regex_provider
 from suricata_check.utils.rule import Rule
+
+__all__ = [
+    "OverallChecker",
+]
 
 _regex_provider = get_regex_provider()
 
@@ -81,7 +85,8 @@ class OverallChecker(CheckerInterface):
             and is_rule_option_equal_to(rule, "dest_addr", "any")
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S000",
                     message="""The rule did not specificy an inbound or outbound direction.
 Consider constraining the rule to a specific direction such as INBOUND or OUTBOUND traffic.""",
@@ -94,7 +99,8 @@ Consider constraining the rule to a specific direction such as INBOUND or OUTBOU
             "any",
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S001",
                     message="""The rule detects certain dns queries and has dest_addr not set to any \
 causing the rule to be specific to either local or external resolvers.
@@ -111,7 +117,8 @@ Consider setting dest_addr to any.""",
             and not is_rule_option_equal_to_regex(rule, "msg", _REGEX_S002b)
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S002",
                     message="""The rule detects exploitation attempts in a constrained direction \
 without specifying the direction in the rule msg. \
@@ -123,7 +130,8 @@ Alternatively, you can specify the direction (i.e., `Internal` or `Inbound`) in 
         # In the suricata style guide, this is mentioned as `packet_data`
         if is_rule_option_set(rule, "pkt_data"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S010",
                     message="""The rule uses the pkt_data option, \
 which resets the inspection pointer resulting in confusing and disjoint logic.
@@ -133,7 +141,8 @@ Consider replacing the detection logic.""",
 
         if is_rule_option_set(rule, "priority"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S011",
                     message="""The rule uses priority option, which overrides operator tuning via classification.conf.
 Consider removing the option.""",
@@ -142,7 +151,8 @@ Consider removing the option.""",
 
         for sticky_buffer, modifier_alternative in get_rule_sticky_buffer_naming(rule):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S012",
                     message=f"""The rule uses sticky buffer naming in the {sticky_buffer} option, which is complicated.
 Consider using the {modifier_alternative} option instead.""",
@@ -151,7 +161,8 @@ Consider using the {modifier_alternative} option instead.""",
 
         for variable_group in self.__get_invented_variable_groups(rule):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S013",
                     message=f"""The rule uses a self-invented variable group ({variable_group}), \
 which may be undefined in many environments.
@@ -165,7 +176,8 @@ Consider using the a standard variable group instead.""",
             CLASSTYPES,
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S014",
                     message=f"""The rule uses a self-invented classtype ({get_rule_option(rule, 'classtype')}), \
 which may be undefined in many environments.
@@ -175,7 +187,8 @@ Consider using the a standard classtype instead.""",
 
         if not is_rule_option_set(rule, "content"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S020",
                     message="""The detection logic does not use the content option, \
 which is can cause significant runtime overhead.
@@ -188,7 +201,8 @@ Consider adding a content match.""",
             and count_rule_options(rule, "content") > 1
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S021",
                     message="""The rule has multiple content matches but does not use fast_pattern.
 Consider assigning fast_pattern to the most unique content match.""",
@@ -201,7 +215,8 @@ Consider assigning fast_pattern to the most unique content match.""",
             _REGEX_S030,
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S030",
                     message="""The rule uses app-layer-protocol to assert the protocol.
 Consider asserting this in the head instead using {} {} {} {} {} {} {}""".format(
@@ -222,7 +237,8 @@ Consider asserting this in the head instead using {} {} {} {} {} {} {}""".format
             _REGEX_S031,
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S031",
                     message="The rule uses uppercase A-F in a hex content match.\nConsider using lowercase a-f instead.",
                 ),

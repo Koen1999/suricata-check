@@ -8,9 +8,13 @@ from suricata_check.utils.checker import (
     get_rule_suboptions,
     is_rule_option_set,
 )
-from suricata_check.utils.checker_typing import ISSUES_TYPE, Issue
+from suricata_check.utils.checker_typing import ISSUES_TYPE
 from suricata_check.utils.regex import FLOW_OPTIONS
 from suricata_check.utils.rule import Rule
+
+__all__ = [
+    "MandatoryChecker",
+]
 
 
 class MandatoryChecker(CheckerInterface):
@@ -35,7 +39,8 @@ class MandatoryChecker(CheckerInterface):
 
         if not is_rule_option_set(rule, "msg"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="M000",
                     message="The rule did not specify a msg, which is a mandatory field.",
                 ),
@@ -43,7 +48,8 @@ class MandatoryChecker(CheckerInterface):
 
         if not is_rule_option_set(rule, "sid"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="M001",
                     message="The rule did not specify a sid, which is a mandatory field.",
                 ),
@@ -52,7 +58,8 @@ class MandatoryChecker(CheckerInterface):
         for suboption, _ in get_rule_suboptions(rule, "flow"):
             if suboption not in FLOW_OPTIONS:
                 issues.append(
-                    Issue(
+                    self._create_issue(
+                        rule=rule,
                         code="M002",
                         message=f"""\
 The rule uses invalid `flow` option: {suboption}.

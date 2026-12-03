@@ -1,15 +1,30 @@
 """The `suricata_check.typing` module contains all types used by the `suricata-check` package."""
 
+import hashlib
 import json
 from collections.abc import MutableMapping, MutableSequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import (
     TYPE_CHECKING,
+    Any,
     Optional,
 )
 
 if TYPE_CHECKING:
-    from suricata_check.utils.rule import Rule as __Rule
+    from suricata_check.utils.rule import Rule
+
+__all__ = [
+    "EXTENSIVE_SUMMARY_TYPE",
+    "ISSUES_TYPE",
+    "RULE_REPORTS_TYPE",
+    "RULE_SUMMARY_TYPE",
+    "SIMPLE_SUMMARY_TYPE",
+    "InvalidRuleError",
+    "Issue",
+    "OutputReport",
+    "OutputSummary",
+    "RuleReport",
+]
 
 
 class InvalidRuleError(RuntimeError):
@@ -25,14 +40,19 @@ class InvalidRuleError(RuntimeError):
         super().__init__(message)
 
 
-@dataclass
+@dataclass(frozen=True)
 class Issue:
-    """The `Issue` dataclass represents a single issue found in a rule."""
+    """The `Issue` dataclass represents a single issue found in a rule.
+
+    Issues are immutable and hashable. Checkers create them with `CheckerInterface._create_issue`.
+    """
 
     code: str
     message: str
     severity: Optional[int] = None
     checker: Optional[str] = None
+    rule: Optional["Rule"] = field(default=None, compare=False, repr=False)
+    """The rule the issue was found in."""
 
     def to_dict(self: "Issue") -> dict[str, str]:
         """Returns the Issue represented as a dictionary."""
@@ -48,8 +68,27 @@ class Issue:
 
     @property
     def hash(self: "Issue") -> int:
-        """Returns a unique hash that can be used as a fingerprint for the issue."""
-        return hash(tuple(sorted(self.to_dict().items())))
+        """Returns a fingerprint of the issue, from its code, its checker and the `gid:sid` of its rule.
+
+        Unlike the built-in `hash`, it is stable across processes and rule edits, so it identifies
+        the issue across runs and ruleset versions. For a rule without a `sid`, see `Rule.hash`.
+        """
+        key = json.dumps([self.code, self.checker, self.__rule_key()])
+        digest = hashlib.blake2b(key.encode("utf-8")).digest()
+        return int.from_bytes(digest, "big")
+
+    def __rule_key(self: "Issue") -> Optional[list[object]]:
+        """Returns what identifies the rule of the issue in its fingerprint, see `hash`."""
+        if self.rule is None:
+            return None
+
+        sids = self.rule.get_options("sid")
+        if not sids:
+            return ["raw", self.rule.hash]
+
+        gids = self.rule.get_options("gid")
+        gid = gids[0].value if gids else "1"
+        return ["gid:sid", f"{gid}:{sids[0].value}"]
 
     def __repr__(self: "Issue") -> str:
         """Returns the Issue represented as a string."""
@@ -70,7 +109,7 @@ EXTENSIVE_SUMMARY_TYPE = MutableMapping[str, SIMPLE_SUMMARY_TYPE]
 class RuleReport:
     """The `RuleReport` dataclass represents a rule, together with information on its location and detected issues."""
 
-    rule: "__Rule"
+    rule: "Rule"
     summary: Optional[RULE_SUMMARY_TYPE] = None
     line_begin: Optional[int] = None
     line_end: Optional[int] = None
@@ -84,17 +123,26 @@ class RuleReport:
         return self._issues
 
     def add_issue(self: "RuleReport", issue: Issue) -> None:
-        """Adds an issue to the report."""
+        """Adds an issue to the report, as a copy with the rule of the report when it has none.
+
+        :raises ValueError: When the issue is on a different rule than the report
+        """
+        if issue.rule is None:
+            issue = replace(issue, rule=self.rule)
+        elif issue.rule != self.rule:
+            raise ValueError(
+                "Cannot add an issue on a rule to a report on a different rule.",
+            )
         self._issues.append(issue)
 
     def add_issues(self: "RuleReport", issues: ISSUES_TYPE) -> None:
-        """Adds an issue to the report."""
+        """Adds issues to the report, as copies with the rule of the report when they have none."""
         for issue in issues:
-            self._issues.append(issue)
+            self.add_issue(issue)
 
-    def to_dict(self: "RuleReport") -> dict[str, str]:
+    def to_dict(self: "RuleReport") -> dict[str, Any]:
         """Returns the RuleReport represented as a dictionary."""
-        d = {
+        d: dict[str, Any] = {
             "rule": self.rule.raw,
             "issues": [issue.to_dict() for issue in self.issues],
         }
@@ -108,7 +156,7 @@ class RuleReport:
         if self.line_begin is not None:
             d["lines"]["begin"] = self.line_begin
 
-        if self.line_begin is not None:
+        if self.line_end is not None:
             d["lines"]["end"] = self.line_end
 
         return d
@@ -129,6 +177,12 @@ class OutputSummary:
     overall_summary: SIMPLE_SUMMARY_TYPE
     issues_by_group: SIMPLE_SUMMARY_TYPE
     issues_by_type: EXTENSIVE_SUMMARY_TYPE
+
+    def to_dict(
+        self: "OutputSummary",
+    ) -> dict[str, Any]:
+        """Returns the OutputSummary represented as a dictionary."""
+        return asdict(self)
 
 
 @dataclass
@@ -158,3 +212,14 @@ class OutputReport:
     def add_rule(self: "OutputReport", rule_report: RuleReport) -> None:
         """Adds an rule to the report."""
         self._rules.append(rule_report)
+
+    def to_dict(self: "OutputReport") -> dict[str, Any]:
+        """Returns the OutputReport represented as a dictionary."""
+        d: dict[str, Any] = {
+            "rules": [rule.to_dict() for rule in self.rules],
+        }
+
+        if self.summary is not None:
+            d["summary"] = self.summary.to_dict()
+
+        return d

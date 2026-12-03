@@ -8,8 +8,12 @@ from suricata_check.utils.checker import (
     is_rule_option_set,
     is_rule_suboption_set,
 )
-from suricata_check.utils.checker_typing import ISSUES_TYPE, Issue
+from suricata_check.utils.checker_typing import ISSUES_TYPE
 from suricata_check.utils.rule import Rule
+
+__all__ = [
+    "MetadataChecker",
+]
 
 
 class MetadataChecker(CheckerInterface):
@@ -35,7 +39,8 @@ class MetadataChecker(CheckerInterface):
 
         if not is_rule_suboption_set(rule, "metadata", "attack_target"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S800",
                     message="""\
 The rule did not specify the `attack_target` metadata option.
@@ -49,7 +54,8 @@ Consider specifying the `attack_target` metadata option to help analysts interpr
             or is_rule_suboption_set(rule, "flowbits", "noalert")
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S801",
                     message="""\
 The rule did not specify the `signature_severity` metadata option.
@@ -60,7 +66,8 @@ Consider specifying the `signature_severity` metadata option to help analysts in
 
         if not is_rule_suboption_set(rule, "metadata", "performance_impact"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S802",
                     message="""\
 The rule did not specify the `performance_impact` metadata option.
@@ -71,7 +78,8 @@ Consider specifying the `performance_impact` metadata option to help SOCs determ
 
         if not is_rule_suboption_set(rule, "metadata", "deployment"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S803",
                     message="""\
 The rule did not specify the `deployment` metadata option. \

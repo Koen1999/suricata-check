@@ -2,7 +2,6 @@
 
 import logging
 import warnings
-from functools import lru_cache
 from typing import Optional
 
 import pytest
@@ -11,6 +10,10 @@ from suricata_check.checkers.interface import CheckerInterface
 from suricata_check.utils.checker_typing import ISSUES_TYPE, Issue
 from suricata_check.utils.regex_provider import get_regex_provider
 from suricata_check.utils.rule import Rule
+
+__all__ = [
+    "GenericChecker",
+]
 
 _regex_provider = get_regex_provider()
 
@@ -32,7 +35,6 @@ class GenericChecker:
         for handler in logger.handlers:
             handler.setLevel(level)
 
-    @lru_cache(maxsize=1)
     def _check_rule(
         self: "GenericChecker",
         rule: Rule,
@@ -122,13 +124,17 @@ class GenericChecker:
     def _test_issue_metadata(self: "GenericChecker", issues: ISSUES_TYPE) -> None:
         """Asserts the checker adds required metadata to emitted issues."""
         for issue in issues:
-            if not hasattr(issue, "checker"):
+            if issue.checker is None:
                 pytest.fail(
-                    f"Issue with code {issue.code!s} did not specify checker.",
+                    f"Issue with code {issue.code!s} did not specify checker. Create issues with `_create_issue`.",
                 )
-            if not hasattr(issue, "severity"):
+            if issue.severity is None:
                 pytest.fail(
-                    f"Issue with code {issue.code!s} did not specify severity.",
+                    f"Issue with code {issue.code!s} did not specify severity. Create issues with `_create_issue`.",
+                )
+            if issue.rule is None:
+                pytest.fail(
+                    f"Issue with code {issue.code!s} did not specify rule. Create issues with `_create_issue`.",
                 )
             if issue.message.strip() != issue.message:
                 pytest.fail(

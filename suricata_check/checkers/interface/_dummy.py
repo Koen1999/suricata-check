@@ -7,6 +7,10 @@ from typing import Optional
 
 from suricata_check.checkers.interface._checker import CheckerInterface
 
+__all__ = [
+    "DummyChecker",
+]
+
 _logger = logging.getLogger(__name__)
 
 

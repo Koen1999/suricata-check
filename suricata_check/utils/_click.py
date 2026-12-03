@@ -6,16 +6,25 @@ import click
 
 from suricata_check._version import get_version
 
+__all__ = [
+    "ClickHandler",
+    "help_option",
+]
+
 _AnyCallable = Callable[..., Any]
 FC = TypeVar("FC", bound="_AnyCallable | click.Command")
 
 
 def help_option(*param_decls: str, **kwargs: dict[str, Any]) -> Callable[[FC], FC]:
-    """``--help`` option which immediately printsversion help info and exits.
+    """``--help`` option which immediately prints version and help info and exits.
 
-    :param param_decls: One or more option names. Defaults to the single
-        value ``"--help"``.
-    :param kwargs: Extra arguments are passed to :func:`option`.
+    Args:
+        param_decls: One or more option names. Defaults to the single
+            value ``"--help"``.
+        kwargs: Extra arguments are passed to `click.option`.
+
+    Returns:
+        A decorator that adds the option to a command.
     """
 
     def show_help(

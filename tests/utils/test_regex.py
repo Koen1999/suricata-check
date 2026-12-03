@@ -1,14 +1,10 @@
 import os
 import sys
-from typing import TYPE_CHECKING, Optional
 
 import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 import suricata_check
-
-if TYPE_CHECKING:
-    from suricata_check.utils.rule import Rule
 
 _regex_provider = suricata_check.utils.regex_provider.get_regex_provider()
 
@@ -18,12 +14,8 @@ def test_rule_regex():
     with (open(os.path.normpath("tests/data/test.rules")) as rules_fh,):
         for line in rules_fh.readlines():
             try:
-                rule: Optional[Rule] = suricata_check.utils.rule.parse(line)
+                rule = suricata_check.utils.rule.Rule(line)
             except:
-                # If suricata-check cannot parse it, we assume it is not a rule
-                continue
-
-            if rule is None:
                 # If suricata-check cannot parse it, we assume it is not a rule
                 continue
 
@@ -35,13 +27,10 @@ def test_rule_regex():
 
                 # If we extracted a rule, suricata-check should still be able to parse it.
                 try:
-                    new_rule: Optional[Rule] = suricata_check.utils.rule.parse(
+                    suricata_check.utils.rule.Rule(
                         match.group(0),
                     )
                 except:
-                    pytest.fail(raw)
-
-                if new_rule is None:
                     pytest.fail(raw)
 
 
@@ -51,12 +40,8 @@ def test_header_regex():
     with (open(os.path.normpath("tests/data/test.rules")) as rules_fh,):
         for line in rules_fh.readlines():
             try:
-                rule: Optional[Rule] = suricata_check.utils.rule.parse(line)
+                rule = suricata_check.utils.rule.Rule(line)
             except:
-                # If suricata-check cannot parse it, we assume it is not a rule
-                continue
-
-            if rule is None:
                 # If suricata-check cannot parse it, we assume it is not a rule
                 continue
 
@@ -80,12 +65,8 @@ def test_body_regex():
         regex = _regex_provider.compile(r"^[#a-zA-Z0-9:\$_\.\-<>\s]+(\(.*\))\s*(#.*)?$")
         for line in rules_fh.readlines():
             try:
-                rule: Optional[Rule] = suricata_check.utils.rule.parse(line)
+                rule = suricata_check.utils.rule.Rule(line)
             except:
-                # If suricata-check cannot parse it, we assume it is not a rule
-                continue
-
-            if rule is None:
                 # If suricata-check cannot parse it, we assume it is not a rule
                 continue
 
@@ -112,12 +93,8 @@ def test_action_regex():
     with (open(os.path.normpath("tests/data/test.rules")) as rules_fh,):
         for line in rules_fh.readlines():
             try:
-                rule: Optional[Rule] = suricata_check.utils.rule.parse(line)
+                rule = suricata_check.utils.rule.Rule(line)
             except:
-                # If suricata-check cannot parse it, we assume it is not a rule
-                continue
-
-            if rule is None:
                 # If suricata-check cannot parse it, we assume it is not a rule
                 continue
 
@@ -132,12 +109,8 @@ def test_direction_regex():
     with (open(os.path.normpath("tests/data/test.rules")) as rules_fh,):
         for line in rules_fh.readlines():
             try:
-                rule: Optional[Rule] = suricata_check.utils.rule.parse(line)
+                rule = suricata_check.utils.rule.Rule(line)
             except:
-                # If suricata-check cannot parse it, we assume it is not a rule
-                continue
-
-            if rule is None:
                 # If suricata-check cannot parse it, we assume it is not a rule
                 continue
 
@@ -152,12 +125,8 @@ def test_addr_regex():
     with (open(os.path.normpath("tests/data/test.rules")) as rules_fh,):
         for line in rules_fh.readlines():
             try:
-                rule: Optional[Rule] = suricata_check.utils.rule.parse(line)
+                rule = suricata_check.utils.rule.Rule(line)
             except:
-                # If suricata-check cannot parse it, we assume it is not a rule
-                continue
-
-            if rule is None:
                 # If suricata-check cannot parse it, we assume it is not a rule
                 continue
 
@@ -172,12 +141,8 @@ def test_port_regex():
     with (open(os.path.normpath("tests/data/test.rules")) as rules_fh,):
         for line in rules_fh.readlines():
             try:
-                rule: Optional[Rule] = suricata_check.utils.rule.parse(line)
+                rule = suricata_check.utils.rule.Rule(line)
             except:
-                # If suricata-check cannot parse it, we assume it is not a rule
-                continue
-
-            if rule is None:
                 # If suricata-check cannot parse it, we assume it is not a rule
                 continue
 
@@ -192,12 +157,8 @@ def test_option_regex():
     with (open(os.path.normpath("tests/data/test.rules")) as rules_fh,):
         for line in rules_fh.readlines():
             try:
-                rule: Optional[Rule] = suricata_check.utils.rule.parse(line)
+                rule = suricata_check.utils.rule.Rule(line)
             except:
-                # If suricata-check cannot parse it, we assume it is not a rule
-                continue
-
-            if rule is None:
                 # If suricata-check cannot parse it, we assume it is not a rule
                 continue
 

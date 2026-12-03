@@ -8,9 +8,13 @@ from suricata_check.utils.checker import (
     is_rule_option_equal_to_regex,
     is_rule_option_set,
 )
-from suricata_check.utils.checker_typing import ISSUES_TYPE, Issue
+from suricata_check.utils.checker_typing import ISSUES_TYPE
 from suricata_check.utils.regex_provider import get_regex_provider
 from suricata_check.utils.rule import Rule
+
+__all__ = [
+    "PcreChecker",
+]
 
 _regex_provider = get_regex_provider()
 
@@ -38,7 +42,8 @@ class PcreChecker(CheckerInterface):
 
         if is_rule_option_set(rule, "pcre") and not is_rule_option_set(rule, "content"):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S600",
                     message="""\
 The rule uses the `pcre` option but has no `content` option set.
@@ -53,7 +58,8 @@ Consider using the content option atleast once to anchor and improve runtime per
             _S601_REGEX,
         ):
             issues.append(
-                Issue(
+                self._create_issue(
+                    rule=rule,
                     code="S601",
                     message="""\
 The rule uses the `pcre` with an unlimited inspection depth.
